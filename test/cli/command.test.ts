@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { BuildCommand } from "../../src/core/cli/commands/build-command.ts";
 import { LaunchCommand } from "../../src/core/cli/commands/launch-command.ts";
 import type {
   AppPilotOperationPort,
@@ -10,7 +9,6 @@ const launchRequests: LaunchRequest[] = [];
 const identity = { transport: "adb", platform: { type: "android", version: "17" } };
 const port = {
   identify: async () => ({ ok: false as const, code: "unused", message: "unused" }),
-  build: async (request: { platform: string }) => ({ ok: true as const, value: request }),
   install: async () => ({ ok: true as const, value: undefined }),
   uninstall: async () => ({ ok: true as const, value: undefined }),
   launch: async (request: LaunchRequest) => {
@@ -24,15 +22,6 @@ const port = {
   logs: async () => ({ ok: true as const, value: { path: "/log" } }),
 } as unknown as AppPilotOperationPort;
 
-test("build command invokes the platform build operation", async () => {
-  const response = await new BuildCommand(port).invoke([
-    "--id", "build-1",
-    "--platform", "android",
-    "--project-path", "/project",
-    "--output-path", "/app.apk",
-  ]);
-  expect(response).toMatchObject({ id: "build-1", ok: true, value: { platform: "android" } });
-});
 
 test("runtime command forwards missing arguments to the selected executor contract", async () => {
   launchRequests.length = 0;

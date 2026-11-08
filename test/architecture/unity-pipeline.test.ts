@@ -138,3 +138,13 @@ function response(
 ): UnityPipelineTransportResponse {
   return { success: true, status: "completed", operation, result };
 }
+
+
+test("Unity Pipeline preserves the manifest provider error from a rejected CLI command", async () => {
+  const message = "No environment manifest provider: enable GURU_RBT and let the SDK compile";
+  const envelope = { success: false, command: "unity command guru_rbt_environment_manifest", data: null, errors: [{ code: "COMMAND_FAILED", message }], warnings: [] };
+  const script = `process.stdout.write(${JSON.stringify(JSON.stringify(envelope))});process.exit(1);`;
+  const result = await new UnityPipelineTool(process.execPath, ["-e", script, "--"]).execute({ operation: "guru_rbt_environment_manifest", projectPath: "/project", timeoutSeconds: 60 });
+  expect(result.success).toBe(false);
+  expect(result.error).toContain(message);
+});

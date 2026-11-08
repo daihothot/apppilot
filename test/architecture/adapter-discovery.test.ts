@@ -39,7 +39,8 @@ test("Unity Pipeline discovers platform executors in registration order", async 
     identify: async () => { calls.push("android"); return undefined; },
     start: async () => ok(),
     stop: async () => ok(),
-    writeRbtConfig: async () => ok(),
+    writeRbtConfig: async () => ({ ok: true as const, value: { actions: [] } }),
+    environmentAction: async request => ({ ok: true as const, value: { action: request.action } }),
     clearRbtConfig: async () => ok(),
   };
   const available: UnityPipelinePlatformExecutor = {
@@ -47,7 +48,8 @@ test("Unity Pipeline discovers platform executors in registration order", async 
     identify: async () => { calls.push("unity_editor"); return { ok: true, value: connected }; },
     start: async () => ok(),
     stop: async () => ok(),
-    writeRbtConfig: async () => ok(),
+    writeRbtConfig: async () => ({ ok: true as const, value: { actions: [] } }),
+    environmentAction: async request => ({ ok: true as const, value: { action: request.action } }),
     clearRbtConfig: async () => ok(),
   };
   const adapter = new UnityPipelineExecutionAdapter([unavailable, available]);
@@ -70,7 +72,8 @@ function fakeAdapter(
     launch: async () => ok(),
     restart: async () => ok(),
     shutdown: async () => ok(),
-    writeRbtConfig: async () => ok(),
+    writeRbtConfig: async () => ({ ok: true as const, value: { actions: [] } }),
+    environmentAction: async request => ({ ok: true as const, value: { action: request.action } }),
     clearRbtConfig: async () => ok(),
     tap: async () => ok(),
     swipe: async () => ok(),

@@ -25,14 +25,14 @@ test("Editor separates launch arguments and RBT config across launch, restart an
     const launch = join(project, "Library/GuruLaunch/launch-args.json");
     const entries = { guru_rbt_startup: JSON.stringify({ startupId: 'quoted "startup" = value' }) };
 
-    expect(await executor.writeRbtConfig({ identity: editor, entries })).toEqual({ ok: true, value: undefined });
+    expect(await executor.writeRbtConfig({ identity: editor, entries })).toEqual({ ok: true, value: { actions: [] } });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
     expect(existsSync(`${rbt}.tmp`)).toBe(false);
     transport.beforePlay = () => expect(JSON.parse(readFileSync(launch, "utf8"))).toEqual({ guru_debug: "true" });
     expect(await adapter.launch({ identity: editor, parameters: { guru_debug: "true" } })).toEqual({ ok: true, value: undefined });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
 
-    expect(await executor.writeRbtConfig({ identity: editor, entries: { guru_rbt_startup: "different" } }))
+    expect(await executor.writeRbtConfig({ identity: editor, entries: { guru_rbt_startup: "{}" } }))
       .toMatchObject({ ok: false, code: "rbt_config_target_running" });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
     expect(await executor.start(editor, { guru_debug: "changed" })).toEqual({ ok: true, value: undefined });
@@ -80,7 +80,7 @@ test("Android config is atomically published and rejects a running app while lau
   expect(transport.calls.some(args => args.includes("push"))).toBe(false);
   const entries = { guru_rbt_startup: JSON.stringify({ startupId: 'quote " and spaces = preserved' }) };
   const request = { identity: android, appId: "example.app", entries };
-  expect(await executor.writeRbtConfig(android, request)).toEqual({ ok: true, value: undefined });
+  expect(await executor.writeRbtConfig(android, request)).toEqual({ ok: true, value: { actions: [] } });
   expect(transport.pushedEntries).toEqual(entries);
   const writes = transport.calls.filter(args => args.includes("mkdir") || args.includes("push") || args.includes("mv"));
   expect(writes.map(args => args.includes("mkdir") ? "mkdir" : args.includes("push") ? "push" : "mv")).toEqual(["mkdir", "push", "mv"]);

@@ -3,8 +3,6 @@ import type { HostCommandResult } from "../../src/host/host-command-executor.ts"
 import type { AppPilotIdentity } from "../../src/core/port/app-pilot-operation-port.ts";
 import { AdbTransport } from "../../src/core/port/adapters/adb/adb-transport.ts";
 import { AdbAndroidExecutor } from "../../src/core/port/adapters/adb/executors/adb-android-executor.ts";
-import { PlatformBuildRegistry } from "../../src/platforms/platform-build-registry.ts";
-import { UnityBuildTool } from "../../src/platforms/unityeditor/tools/unity-build-tool.ts";
 
 const identity: AppPilotIdentity = {
   transport: "adb",
@@ -72,13 +70,6 @@ test("ADB executor maps launch parameters to Android intent string extras", asyn
   ]);
 });
 
-test("build routing and build tools use the same invalid argument code", async () => {
-  const registryResult = await new PlatformBuildRegistry([]).build({});
-  const toolResult = await new UnityBuildTool().build({ platform: "android" });
-
-  expect(registryResult).toMatchObject({ ok: false, code: "invalid_argument" });
-  expect(toolResult).toMatchObject({ ok: false, code: "invalid_argument" });
-});
 
 function result(args: string[], stdout: string): HostCommandResult {
   return {
