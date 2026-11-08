@@ -7,6 +7,8 @@ import type {
   LogsResult,
   PointRequest,
   RbtConfigRequest,
+  RbtConfigResult,
+  EnvironmentActionRequest,
   SwipeRequest,
 } from "../../app-pilot-operation-port.ts";
 import type { AdapterHandshakeResult, AppPilotAdapter } from "../app-pilot-adapter.ts";
@@ -47,8 +49,11 @@ export class AdbExecutionAdapter implements AppPilotAdapter {
   shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.executor.shutdown(request.identity, request);
   }
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<void>> {
+  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
     return this.executor.writeRbtConfig(request.identity, request);
+  }
+  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    return this.executor.environmentAction(request.identity, request);
   }
   clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.executor.clearRbtConfig(request.identity, request);

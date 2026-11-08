@@ -14,11 +14,16 @@ export type UnityPipelineOperation =
   | "list"
   | "editor_play"
   | "editor_status"
-  | "editor_stop";
+  | "editor_stop"
+  | "guru_rbt_environment_manifest"
+  | "run_script";
 
 export interface UnityPipelineRequest {
   operation: UnityPipelineOperation;
   timeoutSeconds?: number;
+  projectPath?: string;
+  file?: string;
+  entry?: string;
 }
 
 export interface UnityPipelineTransportResponse {
@@ -57,18 +62,28 @@ export class UnityPipelineTool {
         ? ["--version"]
         : operation === "status" || operation === "list"
           ? ["--json", "--non-interactive", operation]
-          : ["--json", "--non-interactive", "command", "--timeout", String(timeoutSeconds), operation];
+          : ["--json", "--non-interactive", "command", "--timeout", String(timeoutSeconds),
+            ...(request.projectPath ? ["--project-path", request.projectPath] : []), operation,
+            ...(operation === "run_script" ? ["--file", request.file!, "--entry", request.entry!] : [])];
       const command = await this.hostCommands.run({
         executable: this.executable,
         args: [...this.baseArgs, ...operationArgs],
         timeoutMs: (timeoutSeconds + 5) * 1_000,
       });
       if (command.exitCode !== 0) {
+        let error = command.stderr.trim();
+        if (!error) {
+          try {
+            const rejected: unknown = JSON.parse(command.stdout);
+            if (isRecord(rejected) && Array.isArray(rejected.errors) && rejected.errors.length)
+              error = JSON.stringify(rejected.errors);
+          } catch { /* Non-JSON failures retain the transport's normal fallback message. */ }
+        }
         return {
           success: false,
           operation,
           status: command.exitCode === 124 ? "timed_out" : "failed",
-          error: command.stderr.trim() || `Unity Pipeline ${operation} failed.`,
+          error: error || `Unity Pipeline ${operation} failed.`,
         };
       }
       const parsed = operation === "version"
@@ -108,7 +123,7 @@ function parseJsonResult(operation: string, stdout: string): ParsedUnityPipeline
   } catch (error) {
     return { success: false, error: `Unity Pipeline result is not valid JSON: ${String(error)}` };
   }
-  const expectedCommand = operation.startsWith("editor_") ? `command ${operation}` : operation;
+  const expectedCommand = operation === "status" || operation === "list" ? operation : `command ${operation}`;
   if (!isRecord(value)
     || typeof value.success !== "boolean"
     || value.command !== expectedCommand
@@ -162,6 +177,15 @@ function parseJsonResult(operation: string, stdout: string): ParsedUnityPipeline
   } else {
     if (data.command !== operation) {
       return { success: false, errors, warnings, error: `Unity Pipeline ${operation} data does not match the editor command result contract.` };
+    }
+    if (operation === "guru_rbt_environment_manifest" || operation === "run_script") {
+      let decoded = data.result;
+      if (typeof decoded === "string") {
+        try { decoded = JSON.parse(decoded); }
+        catch { return { success: false, errors, warnings, error: `Unity Pipeline ${operation} returned invalid JSON.` }; }
+      }
+      return { success: parsedSuccess, result: toJsonValue(decoded), errors, warnings,
+        ...(!parsedSuccess ? { error: JSON.stringify(errors) } : {}) };
     }
     if (operation !== "editor_status") {
       if (typeof data.result !== "string" || data.result.length === 0) {

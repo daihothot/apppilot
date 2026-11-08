@@ -1,8 +1,9 @@
+import { EnvironmentActionCommand } from "./commands/environment-action-command.ts";
+import { EnvironmentRegistryCommand } from "./commands/environment-registry-command.ts";
 import type { LogStore } from "../../telemetry/log-store.ts";
 import type { AppPilotOperationPort } from "../port/app-pilot-operation-port.ts";
 import { AppPilotCli } from "./app-pilot-cli.ts";
 import type { AppPilotCommand } from "./commands/app-pilot-command.ts";
-import { BuildCommand } from "./commands/build-command.ts";
 import { IdentifyCommand } from "./commands/identify-command.ts";
 import { InstallCommand } from "./commands/install-command.ts";
 import { LaunchCommand } from "./commands/launch-command.ts";
@@ -22,8 +23,9 @@ export function createAppPilotCli(
   logStore: LogStore,
 ): AppPilotCli {
   return new AppPilotCli(new Map<string, AppPilotCommand>([
+    ["environment-action", new EnvironmentActionCommand(operationPort)],
+    ["environment-registry", new EnvironmentRegistryCommand(operationPort)],
     ["identify", new IdentifyCommand(operationPort)],
-    ["build", new BuildCommand(operationPort)],
     ["install", new InstallCommand(operationPort)],
     ["uninstall", new UninstallCommand(operationPort)],
     ["launch", new LaunchCommand(operationPort)],

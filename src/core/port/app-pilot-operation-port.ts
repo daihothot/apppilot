@@ -1,3 +1,4 @@
+import type { DeviceActionRecord } from "../environment/device-environment-actions.ts";
 export interface AppPilotIdentity {
   transport: string;
   platform: {
@@ -19,24 +20,6 @@ export interface IdentifyRequest {
   transport?: string;
 }
 
-export interface BuildRequest {
-  platform?: string;
-  projectPath?: string;
-  outputPath?: string;
-  configuration?: "debug" | "release";
-  append?: boolean;
-  buildResources?: boolean;
-  buildNative?: boolean;
-}
-
-export interface BuildArtifact {
-  platform: string;
-  projectPath: string;
-  outputPath: string;
-  appPath?: string;
-  appId: string;
-}
-
 export interface AppPilotExecutionRequest {
   identity: AppPilotIdentity;
 }
@@ -51,6 +34,23 @@ export interface LaunchRequest extends AppTargetRequest {
 
 export interface RbtConfigRequest extends AppTargetRequest {
   entries: Readonly<Record<string, string>>;
+}
+
+export interface EnvironmentActionRequest extends AppTargetRequest {
+  action: string;
+  params?: Readonly<Record<string, unknown>>;
+}
+export interface RbtConfigResult { actions: DeviceActionRecord[]; }
+export interface EnvironmentActionDefinition {
+  executor: "sdk" | "apppilot";
+  description: string;
+  category: string;
+  params: Record<string, unknown>;
+  evidenceSource: string;
+  platforms?: string[];
+}
+export interface EnvironmentRegistryResult {
+  environmentActions: Record<string, EnvironmentActionDefinition>;
 }
 
 export interface InstallRequest extends AppTargetRequest {
@@ -87,7 +87,8 @@ export interface AppPilotRuntimePort {
   launch(request: LaunchRequest): Promise<AppPilotResult<void>>;
   restart(request: LaunchRequest): Promise<AppPilotResult<void>>;
   shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>>;
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<void>>;
+  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>>;
+  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>>;
   clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>>;
   tap(request: PointRequest): Promise<AppPilotResult<void>>;
   swipe(request: SwipeRequest): Promise<AppPilotResult<void>>;
@@ -97,5 +98,5 @@ export interface AppPilotRuntimePort {
 /** Physical AppPilot semantics. Platform and transport details remain behind the selected identity. */
 export interface AppPilotOperationPort extends AppPilotRuntimePort {
   identify(request: IdentifyRequest): Promise<AppPilotResult<AppPilotIdentity>>;
-  build(request: BuildRequest): Promise<AppPilotResult<BuildArtifact>>;
+  environmentRegistry(request: { projectPath: string }): Promise<AppPilotResult<EnvironmentRegistryResult>>;
 }

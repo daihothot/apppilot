@@ -1,3 +1,5 @@
+import { EDITOR_CLEAR_DATA_SCRIPT } from "./editor-clear-data-script.ts";
+import { readPrelinkDeviceActions, runPrelinkDeviceActions, type DeviceActionDeclaration } from "../../../environment/device-environment-actions.ts";
 import {
   UnityPipelineTool,
   type UnityPipelineTransportResponse,
@@ -9,6 +11,8 @@ import type {
   AppPilotIdentity,
   AppPilotResult,
   RbtConfigRequest,
+  RbtConfigResult,
+  EnvironmentActionRequest,
 } from "../../app-pilot-operation-port.ts";
 import type { UnityPipelinePlatformExecutor } from "./unity-pipeline-platform-executor.ts";
 
@@ -32,6 +36,7 @@ type UnityEditorStateResult = AppPilotResult<UnityEditorState>;
 
 /** Executes the Unity Editor lifecycle through Unity Pipeline. */
 export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecutor {
+  static readonly environmentActionIds = ["app.clear_data"] as const;
   readonly platformType = UNITY_EDITOR_PLATFORM_TYPE;
   private readonly readinessTimeoutMs: number;
   private readonly pollIntervalMs: number;
@@ -109,7 +114,9 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     return this.waitForEditorPlayMode(identity, "playing");
   }
 
-  async writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<void>> {
+  async writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
+    const actions = readPrelinkDeviceActions(request.entries);
+    if (!actions.ok) return actions;
     const current = await this.readEditorState();
     if (!current.ok) return current;
     const identity = this.requireIdentity(current.value, request.identity);
@@ -119,16 +126,45 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     }
     const project = await this.readProject(request.identity);
     if (!project.ok) return project;
+    const executed = await runPrelinkDeviceActions(actions.value, UnityPipelineEditorExecutor.environmentActionIds, action => this.executeEnvironmentAction(project.value, action));
+    if (!executed.ok) return executed;
     const directory = join(project.value, "Library", "GuruRbt");
     const file = join(directory, "rbt-config.json");
     try {
       mkdirSync(directory, { recursive: true });
       writeFileSync(`${file}.tmp`, JSON.stringify(request.entries));
       renameSync(`${file}.tmp`, file);
-      return success();
+      return executed;
     } catch (error) {
       return failure("rbt_config_write_failed", error instanceof Error ? error.message : String(error));
     }
+  }
+
+  async environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    if (!(UnityPipelineEditorExecutor.environmentActionIds as readonly string[]).includes(request.action))
+      return failure("environment_action_unsupported", `Unsupported environment action: ${request.action}`);
+    const current = await this.readEditorState();
+    if (!current.ok) return current;
+    const identity = this.requireIdentity(current.value, request.identity);
+    if (!identity.ok) return identity;
+    if (current.value.playMode === "playing") return failure("rbt_config_target_running", "Stop the Unity Editor before clearing app data.");
+    const project = await this.readProject(request.identity);
+    return project.ok ? this.executeEnvironmentAction(project.value, { action: request.action, params: request.params ?? {} }) : project;
+  }
+
+  private async executeEnvironmentAction(projectPath: string, request: DeviceActionDeclaration): Promise<AppPilotResult<{ action: string }>> {
+    if (Object.keys(request.params).length) return failure("environment_action_invalid_params", "app.clear_data accepts no parameters.");
+    const file = join(projectPath, "Library", "AppPilot", "AppPilotEditorClearData.cs");
+    try {
+      mkdirSync(join(projectPath, "Library", "AppPilot"), { recursive: true });
+      writeFileSync(file, EDITOR_CLEAR_DATA_SCRIPT);
+      const response = await this.unityPipeline.execute({ operation: "run_script", projectPath, file, entry: "AppPilotEditorClearData.Execute", timeoutSeconds: 60 });
+      if (!response.success) return failure("environment_action_failed", response.error ?? JSON.stringify(response.errors));
+      const result = response.result as { success?: boolean; error?: string; result?: { cleared?: boolean } } | undefined;
+      if (!result?.success || result.result?.cleared !== true) return failure("environment_action_failed", JSON.stringify(response.result));
+      return { ok: true, value: { action: request.action } };
+    } catch (error) { return failure("environment_action_failed", error instanceof Error ? error.message : String(error)); }
+    finally { rmSync(file, { force: true }); }
   }
 
   async clearRbtConfig(identity: AppPilotIdentity): Promise<AppPilotResult<void>> {

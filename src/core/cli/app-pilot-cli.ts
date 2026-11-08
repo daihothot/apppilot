@@ -17,8 +17,9 @@ export class AppPilotCli {
 function helpText(): string {
   return `AppPilot
 
+  apppilot environment-registry --project-path <PATH>
+  apppilot environment-action --identity <JSON> [--app-id <ID>] --action <ID> [--params <JSON>]
   apppilot identify [--transport unity-pipeline|adb]
-  apppilot build --platform ios|android --project-path <PATH> --output-path <PATH>
   apppilot install --identity <JSON> --app-id <ID> --artifact-path <PATH>
   apppilot uninstall|launch|restart|shutdown --identity <JSON> --app-id <ID>
   apppilot write-rbt-config --identity <JSON> --app-id <ID> --entry KEY=VALUE [...]

@@ -1,6 +1,6 @@
 # AppPilot
 
-AppPilot is a physical execution plugin for build, install, launch, shutdown, input, and log operations. Project-level behavior belongs to the application behavior system and is outside AppPilot.
+AppPilot is a physical execution plugin for install, launch, shutdown, input, and log operations. Project-level behavior belongs to the application behavior system and is outside AppPilot.
 
 ## Architecture
 
@@ -12,8 +12,6 @@ AppPilot has three layers:
 
 Runtime discovery first selects an available Adapter, then that Adapter selects an available Executor. Default discovery follows registration order. Explicit transport discovery never falls back.
 
-Build selects a platform build tool directly and does not require a runtime transport.
-
 ## Commands
 
 ```bash
@@ -21,7 +19,6 @@ apppilot identify
 apppilot identify --transport unity-pipeline
 apppilot identify --transport adb
 
-apppilot build --platform android --project-path /project --output-path /output/app.apk
 apppilot install --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app --artifact-path /output/app.apk
 apppilot launch --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app
 apppilot shutdown --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app

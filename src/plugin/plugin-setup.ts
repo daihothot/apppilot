@@ -11,7 +11,6 @@ export interface PluginSetupResult {
   executable: string;
   skill: string;
   plugin: string;
-  tools: string;
   marketplace: string;
 }
 
@@ -20,7 +19,6 @@ export class PluginSetup {
     const apppilotHome = join(homedir(), ".apppilot");
     const executable = join(apppilotHome, "apppilot");
     const manifestTarget = join(apppilotHome, ".codex-plugin", "plugin.json");
-    const toolsTarget = join(apppilotHome, "tools");
     const workspaceSkillTarget = join(apppilotHome, "skills", PLUGIN_NAME);
     const pluginTarget = join(homedir(), "plugins", PLUGIN_NAME);
     const pluginSkillTarget = join(pluginTarget, "skills", PLUGIN_NAME);
@@ -33,7 +31,6 @@ export class PluginSetup {
     chmodSync(executable, 0o755);
     mkdirSync(dirname(manifestTarget), { recursive: true });
     copyFileIfDifferent(packaged.manifest, manifestTarget);
-    copyDirectoryIfDifferent(packaged.toolsDir, toolsTarget);
     copyDirectoryIfDifferent(packaged.skillDir, workspaceSkillTarget);
 
     installCodexPlugin(pluginTarget, marketplaceTarget, workspaceSkillTarget, manifestTarget);
@@ -43,7 +40,6 @@ export class PluginSetup {
       executable,
       skill: pluginSkillTarget,
       plugin: pluginTarget,
-      tools: toolsTarget,
       marketplace: marketplaceTarget,
     };
     log.log("plugin setup finished", result);
@@ -55,7 +51,6 @@ interface PackagedPluginResources {
   executable: string;
   manifest: string;
   skillDir: string;
-  toolsDir: string;
 }
 
 function findPackagedPluginResources(): PackagedPluginResources {
@@ -63,9 +58,8 @@ function findPackagedPluginResources(): PackagedPluginResources {
     const executable = join(base, "apppilot");
     const manifest = join(base, ".codex-plugin", "plugin.json");
     const skillDir = join(base, "skills", PLUGIN_NAME);
-    const toolsDir = join(base, "tools");
-    if (existsSync(executable) && existsSync(manifest) && existsSync(skillDir) && existsSync(toolsDir)) {
-      return { executable, manifest, skillDir, toolsDir };
+    if (existsSync(executable) && existsSync(manifest) && existsSync(skillDir)) {
+      return { executable, manifest, skillDir };
     }
   }
   throw new Error("Packaged AppPilot resources were not found. Run bun run build:plugin first.");

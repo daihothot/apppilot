@@ -10,6 +10,8 @@ import type {
   LogsResult,
   PointRequest,
   RbtConfigRequest,
+  RbtConfigResult,
+  EnvironmentActionRequest,
   SwipeRequest,
 } from "../../app-pilot-operation-port.ts";
 import type {
@@ -73,8 +75,11 @@ export class UnityPipelineExecutionAdapter implements AppPilotAdapter {
   shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.withExecutor(request.identity, (executor) => executor.stop(request.identity));
   }
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<void>> {
+  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
     return this.withExecutor(request.identity, (executor) => executor.writeRbtConfig(request));
+  }
+  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    return this.withExecutor(request.identity, (executor) => executor.environmentAction(request));
   }
   clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.withExecutor(request.identity, (executor) => executor.clearRbtConfig(request.identity));

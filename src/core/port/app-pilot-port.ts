@@ -1,5 +1,7 @@
-import { PlatformBuildRegistry } from "../../platforms/platform-build-registry.ts";
-import { UnityBuildTool } from "../../platforms/unityeditor/tools/unity-build-tool.ts";
+import { DEVICE_ENVIRONMENT_ACTIONS } from "../environment/device-environment-actions.ts";
+import { UnityPipelineTool } from "./adapters/unity-pipeline/unity-pipeline-tool.ts";
+import { UnityPipelineEditorExecutor } from "./adapters/unity-pipeline/unity-pipeline-editor-executor.ts";
+import { AdbAndroidExecutor } from "./adapters/adb/executors/adb-android-executor.ts";
 import { createAdbAdapter } from "./adapters/adb/adb-adapter.ts";
 import { AppPilotAdapterRegistry } from "./adapters/app-pilot-adapter-registry.ts";
 import type { AppPilotAdapter } from "./adapters/app-pilot-adapter.ts";
@@ -9,8 +11,6 @@ import type {
   AppPilotOperationPort,
   AppPilotResult,
   AppTargetRequest,
-  BuildArtifact,
-  BuildRequest,
   IdentifyRequest,
   InstallRequest,
   LaunchRequest,
@@ -18,24 +18,54 @@ import type {
   LogsResult,
   PointRequest,
   RbtConfigRequest,
+  RbtConfigResult,
+  EnvironmentActionRequest,
+  EnvironmentActionDefinition,
+  EnvironmentRegistryResult,
   SwipeRequest,
 } from "./app-pilot-operation-port.ts";
 
-/** Routes physical operations directly from the CLI to the selected Adapter or platform build tool. */
+/** Routes physical operations directly from the CLI to the selected Adapter. */
 export class AppPilotPort implements AppPilotOperationPort {
   constructor(
     private readonly registry: AppPilotAdapterRegistry,
-    private readonly builds: PlatformBuildRegistry,
+    private readonly unityPipeline = new UnityPipelineTool(),
   ) {}
+
+  async environmentRegistry(request: { projectPath: string }): Promise<AppPilotResult<EnvironmentRegistryResult>> {
+    const response = await this.unityPipeline.execute({ operation: "guru_rbt_environment_manifest", projectPath: request.projectPath, timeoutSeconds: 60 });
+    if (!response.success) return { ok: false, code: "environment_manifest_unavailable", message: response.error ?? JSON.stringify(response.errors) };
+    const manifest: unknown = response.result;
+    const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+    const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+    if (!record(manifest) || !Array.isArray(manifest.actions) || !Array.isArray(manifest.evidenceSources) || !manifest.evidenceSources.every(text))
+      return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest requires actions and evidenceSources arrays." };
+    const actions: Record<string, EnvironmentActionDefinition> = Object.create(null);
+    for (const item of manifest.actions) {
+      if (!record(item) || !text(item.id) || !text(item.description) || !text(item.category) || !text(item.evidenceSource) || !record(item.params))
+        return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest action requires id, description, category, params and evidenceSource." };
+      if (Object.hasOwn(actions, item.id)) return { ok: false, code: "environment_manifest_invalid", message: `Duplicate SDK action: ${item.id}` };
+      actions[item.id] = { executor: "sdk", description: item.description, category: item.category, params: item.params, evidenceSource: item.evidenceSource };
+    }
+    const conflicts = DEVICE_ENVIRONMENT_ACTIONS.filter(item => Object.hasOwn(actions, item.id)).map(item => item.id);
+    if (conflicts.length) return { ok: false, code: "environment_action_conflict", message: `Conflicting environment actions: ${conflicts.join(", ")}` };
+    const sources = manifest.evidenceSources;
+    const missing = DEVICE_ENVIRONMENT_ACTIONS.filter(item => !sources.includes(item.evidenceSource));
+    if (missing.length) return { ok: false, code: "environment_evidence_source_unknown", message: missing.map(item => `${item.id}: ${item.evidenceSource}`).join(", ") };
+    for (const item of DEVICE_ENVIRONMENT_ACTIONS) {
+      const platforms: string[] = [];
+      if ((UnityPipelineEditorExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("unity_editor");
+      if ((AdbAndroidExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("android");
+      actions[item.id] = { executor: "apppilot", description: item.description, category: item.category, params: item.params, evidenceSource: item.evidenceSource, platforms };
+    }
+    return { ok: true, value: { environmentActions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b))) } };
+  }
 
   async identify(request: IdentifyRequest): Promise<AppPilotResult<AppPilotIdentity>> {
     const selected = await this.registry.handshake(request.transport);
     return selected.ok ? { ok: true, value: selected.identity } : selected;
   }
 
-  build(request: BuildRequest): Promise<AppPilotResult<BuildArtifact>> {
-    return this.builds.build(request);
-  }
   install(request: InstallRequest): Promise<AppPilotResult<void>> {
     return this.withAdapter(request.identity, (adapter) => adapter.install(request));
   }
@@ -51,8 +81,11 @@ export class AppPilotPort implements AppPilotOperationPort {
   shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.withAdapter(request.identity, (adapter) => adapter.shutdown(request));
   }
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<void>> {
+  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
     return this.withAdapter(request.identity, (adapter) => adapter.writeRbtConfig(request));
+  }
+  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    return this.withAdapter(request.identity, (adapter) => adapter.environmentAction(request));
   }
   clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>> {
     return this.withAdapter(request.identity, (adapter) => adapter.clearRbtConfig(request));
@@ -79,12 +112,7 @@ export class AppPilotPort implements AppPilotOperationPort {
 
 /** Default discovery order is stable: Unity Pipeline, then ADB. */
 export function createAppPilotPort(): AppPilotPort {
-  const unityBuild = new UnityBuildTool();
   return new AppPilotPort(
     new AppPilotAdapterRegistry([createUnityPipelineAdapter(), createAdbAdapter()]),
-    new PlatformBuildRegistry([
-      { platform: "ios", tool: unityBuild },
-      { platform: "android", tool: unityBuild },
-    ]),
   );
 }

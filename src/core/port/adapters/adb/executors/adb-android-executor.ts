@@ -1,3 +1,4 @@
+import { readPrelinkDeviceActions, runPrelinkDeviceActions } from "../../../../environment/device-environment-actions.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -11,6 +12,8 @@ import type {
   LogsResult,
   PointRequest,
   RbtConfigRequest,
+  RbtConfigResult,
+  EnvironmentActionRequest,
   SwipeRequest,
 } from "../../../app-pilot-operation-port.ts";
 import { invalidArgument } from "../../../app-pilot-errors.ts";
@@ -32,6 +35,7 @@ export type AdbExecutorHandshakeResult =
   | { status: "failed"; code: string; message: string };
 
 export class AdbAndroidExecutor {
+  static readonly environmentActionIds = ["app.clear_data", "network.device"] as const;
   readonly id = "android";
   readonly platform = "android";
 
@@ -182,7 +186,9 @@ export class AdbAndroidExecutor {
       ? this.command(["-s", target.value, "shell", "input", "tap", String(x.value), String(y.value)], "android_tap_failed")
       : target;
   }
-  async writeRbtConfig(identity: AppPilotIdentity, request: RbtConfigRequest): Promise<AppPilotResult<void>> {
+  async writeRbtConfig(identity: AppPilotIdentity, request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
+    const actions = readPrelinkDeviceActions(request.entries);
+    if (!actions.ok) return actions;
     const appId = stringArgument(request.appId, "appId");
     if (!appId.ok) return appId;
     const target = await this.requireTarget(identity);
@@ -192,6 +198,9 @@ export class AdbAndroidExecutor {
     if (running.exitCode !== 0 && running.exitCode !== 1) {
       return failure("rbt_config_write_failed", running.stderr.trim() || "Android process state could not be read.");
     }
+    const prepared = await runPrelinkDeviceActions(actions.value, AdbAndroidExecutor.environmentActionIds,
+      action => this.executeEnvironmentAction(target.value, { identity, appId: appId.value, ...action }));
+    if (!prepared.ok) return prepared;
     const directory = `/sdcard/Android/data/${appId.value}/files/GuruRbt`;
     const localDirectory = mkdtempSync(join(tmpdir(), "apppilot-rbt-config-"));
     try {
@@ -205,13 +214,41 @@ export class AdbAndroidExecutor {
         const result = await this.command(args, "rbt_config_write_failed");
         if (!result.ok) return result;
       }
-      return { ok: true, value: undefined };
+      return prepared;
     } catch (error) {
       return failure("rbt_config_write_failed", error instanceof Error ? error.message : String(error));
     } finally {
       rmSync(localDirectory, { recursive: true, force: true });
     }
   }
+  async environmentAction(identity: AppPilotIdentity, request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    const target = await this.requireTarget(identity);
+    return target.ok ? this.executeEnvironmentAction(target.value, request) : target;
+  }
+
+  private async executeEnvironmentAction(targetId: string, request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
+    const parameters = request.params ?? {};
+    if (request.action === "app.clear_data") {
+      if (Object.keys(parameters).length) return failure("environment_action_invalid_params", "app.clear_data takes no parameters.");
+      const appId = stringArgument(request.appId, "appId");
+      if (!appId.ok) return appId;
+      const result = await this.transport.execute(["-s", targetId, "shell", "pm", "clear", appId.value]);
+      return result.exitCode === 0 && result.stdout.trim() === "Success"
+        ? { ok: true, value: { action: request.action } }
+        : failure("environment_action_failed", result.stderr.trim() || result.stdout.trim() || "Android app data could not be cleared.");
+    }
+    if (request.action === "network.device") {
+      if (Object.keys(parameters).length !== 1 || typeof parameters.connected !== "boolean")
+        return failure("environment_action_invalid_params", "connected must be a boolean.");
+      for (const service of ["wifi", "data"]) {
+        const result = await this.command(["-s", targetId, "shell", "svc", service, parameters.connected ? "enable" : "disable"], "environment_action_failed");
+        if (!result.ok) return result;
+      }
+      return { ok: true, value: { action: request.action } };
+    }
+    return failure("environment_action_unsupported", `Unsupported Android environment action: ${request.action}`);
+  }
+
   async clearRbtConfig(identity: AppPilotIdentity, request: AppTargetRequest): Promise<AppPilotResult<void>> {
     const appId = stringArgument(request.appId, "appId");
     if (!appId.ok) return appId;
