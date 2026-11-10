@@ -47,6 +47,7 @@ export interface EnvironmentActionDefinition {
   category: string;
   params: Record<string, unknown>;
   evidenceSource: string;
+  nativeEntry?: string;
   platforms?: string[];
 }
 export interface EnvironmentRegistryResult {

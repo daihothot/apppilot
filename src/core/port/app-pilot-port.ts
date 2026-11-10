@@ -38,7 +38,7 @@ export class AppPilotPort implements AppPilotOperationPort {
     const manifest: unknown = response.result;
     const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
     const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-    if (!record(manifest) || !Array.isArray(manifest.actions) || !Array.isArray(manifest.evidenceSources) || !manifest.evidenceSources.every(text))
+    if (!record(manifest) || !Array.isArray(manifest.actions) || !Array.isArray(manifest.nativeEntries) || !Array.isArray(manifest.evidenceSources) || !manifest.evidenceSources.every(text))
       return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest requires actions and evidenceSources arrays." };
     const actions: Record<string, EnvironmentActionDefinition> = Object.create(null);
     for (const item of manifest.actions) {
@@ -57,6 +57,19 @@ export class AppPilotPort implements AppPilotOperationPort {
       if ((UnityPipelineEditorExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("unity_editor");
       if ((AdbAndroidExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("android");
       actions[item.id] = { executor: "apppilot", description: item.description, category: item.category, params: item.params, evidenceSource: item.evidenceSource, platforms };
+    }
+    const entryIds = new Set<string>();
+    for (const entry of manifest.nativeEntries) {
+      if (!record(entry) || !text(entry.id) || !text(entry.description) || !text(entry.feedbackKey)
+        || !Array.isArray(entry.actions) || !entry.actions.length || !entry.actions.every(text) || entryIds.has(entry.id))
+        return { ok: false, code: "environment_manifest_invalid", message: "Native entries require unique IDs, description, feedbackKey and non-empty actions." };
+      entryIds.add(entry.id);
+      for (const id of entry.actions) {
+        const action = actions[id];
+        if (!action) return { ok: false, code: "environment_native_action_unknown", message: `${entry.id}: ${id}` };
+        if (action.nativeEntry) return { ok: false, code: "environment_native_action_conflict", message: `${id}: ${action.nativeEntry}, ${entry.id}` };
+        action.nativeEntry = entry.id;
+      }
     }
     return { ok: true, value: { environmentActions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b))) } };
   }
