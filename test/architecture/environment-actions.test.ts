@@ -29,7 +29,7 @@ class ManifestTransport extends UnityPipelineTool {
 }
 
 test("environment registry merges SDK and device semantics, sorted and with static platform support", async () => {
-  const transport = new ManifestTransport({ actions: [sdkAction], evidenceSources: sources });
+  const transport = new ManifestTransport({ actions: [sdkAction], evidenceSources: sources, nativeEntries: [] });
   const result = await new AppPilotPort(new AppPilotAdapterRegistry([]), transport).environmentRegistry({ projectPath: "/project" });
   expect(result.ok).toBe(true);
   if (!result.ok) throw Error(result.message);
@@ -41,10 +41,10 @@ test("environment registry merges SDK and device semantics, sorted and with stat
 });
 for (const [name, manifest, success, code] of [
   ["unavailable", {}, false, "environment_manifest_unavailable"],
-  ["missing actions", { evidenceSources: sources }, true, "environment_manifest_invalid"],
-  ["malformed action", { actions: [{ ...sdkAction, params: [] }], evidenceSources: sources }, true, "environment_manifest_invalid"],
-  ["conflicting device ID", { actions: [{ ...sdkAction, id: "network.device" }], evidenceSources: sources }, true, "environment_action_conflict"],
-  ["missing device source", { actions: [sdkAction], evidenceSources: ["test.source"] }, true, "environment_evidence_source_unknown"],
+  ["missing actions", { evidenceSources: sources, nativeEntries: [] }, true, "environment_manifest_invalid"],
+  ["malformed action", { actions: [{ ...sdkAction, params: [] }], evidenceSources: sources, nativeEntries: [] }, true, "environment_manifest_invalid"],
+  ["conflicting device ID", { actions: [{ ...sdkAction, id: "network.device" }], evidenceSources: sources, nativeEntries: [] }, true, "environment_action_conflict"],
+  ["missing device source", { actions: [sdkAction], evidenceSources: ["test.source"], nativeEntries: [] }, true, "environment_evidence_source_unknown"],
 ] as const) test(`environment registry rejects ${name}`, async () => {
   expect(await new AppPilotPort(new AppPilotAdapterRegistry([]), new ManifestTransport(manifest, success)).environmentRegistry({ projectPath: "/project" }))
     .toMatchObject({ ok: false, code });
@@ -158,4 +158,17 @@ test("environment CLI requires JSON object params and project path, and forwards
   expect(await registry.invoke(["--project-path", "/project"])).toMatchObject({ ok: true });
   expect(await action.invoke(["--identity", JSON.stringify(android), "--app-id", "test.app", "--action", "network.device", "--params", '{"connected":false}'])).toMatchObject({ ok: true });
   expect(calls).toEqual([{ projectPath: "/project" }, { identity: android, appId: "test.app", action: "network.device", params: { connected: false } }]);
+});
+
+test("native entry metadata binds merged device actions and rejects unknown or conflicting references", async () => {
+  const entry = { id: "core.network.connectivity", description: "Native network", feedbackKey: "network", actions: ["network.device"] };
+  const get = (nativeEntries: unknown[]) => new AppPilotPort(new AppPilotAdapterRegistry([]), new ManifestTransport({ actions: [sdkAction], evidenceSources: sources, nativeEntries })).environmentRegistry({ projectPath: "/project" });
+  const accepted = await get([entry]);
+  expect(accepted.ok).toBe(true);
+  if (!accepted.ok) throw Error(accepted.message);
+  expect(accepted.value.environmentActions["network.device"]?.nativeEntry).toBe(entry.id);
+  expect(accepted.value.environmentActions["app.clear_data"]?.nativeEntry).toBeUndefined();
+  expect(await get([{ ...entry, actions: ["unknown"] }])).toMatchObject({ ok: false, code: "environment_native_action_unknown" });
+  expect(await get([entry, { ...entry, id: "second" }])).toMatchObject({ ok: false, code: "environment_native_action_conflict" });
+  expect(await get([entry, entry])).toMatchObject({ ok: false, code: "environment_manifest_invalid" });
 });
