@@ -1,4 +1,4 @@
-import type { DeviceActionRecord } from "../environment/device-environment-actions.ts";
+import type { ActionInvocationInput, ActionRecord, ActionSpec } from "../action/action.ts";
 export interface AppPilotIdentity {
   transport: string;
   platform: {
@@ -36,22 +36,37 @@ export interface RbtConfigRequest extends AppTargetRequest {
   entries: Readonly<Record<string, string>>;
 }
 
-export interface EnvironmentActionRequest extends AppTargetRequest {
-  action: string;
-  params?: Readonly<Record<string, unknown>>;
+export interface RbtConfigResult {
+  actions: Array<{
+    action: string;
+    status: "completed" | "failed";
+    code?: string;
+    message?: string;
+    startedAt: string;
+    completedAt: string;
+  }>;
 }
-export interface RbtConfigResult { actions: DeviceActionRecord[]; }
 export interface EnvironmentActionDefinition {
   executor: "sdk" | "apppilot";
   description: string;
   category: string;
   params: Record<string, unknown>;
-  evidenceSource: string;
   nativeEntry?: string;
-  platforms?: string[];
+}
+export interface EnvironmentEvidenceSourceDefinition {
+  purpose: "business" | "environment";
+  kind: string;
+  description: string;
+  queryCapabilities: {
+    operators: string[];
+    fields: Array<{ name: string; description: string; kind: string; nullable: boolean;
+      filterable: boolean; selectable: boolean; operators: string[]; example?: object | string | number | boolean | null }>;
+    supportsFieldSelection: boolean;
+  };
 }
 export interface EnvironmentRegistryResult {
   environmentActions: Record<string, EnvironmentActionDefinition>;
+  evidenceSources: Record<string, EnvironmentEvidenceSourceDefinition>;
 }
 
 export interface InstallRequest extends AppTargetRequest {
@@ -81,23 +96,12 @@ export interface LogsResult {
   count?: number;
 }
 
-/** Runtime physical semantics implemented by every transport Adapter. */
-export interface AppPilotRuntimePort {
-  install(request: InstallRequest): Promise<AppPilotResult<void>>;
-  uninstall(request: AppTargetRequest): Promise<AppPilotResult<void>>;
-  launch(request: LaunchRequest): Promise<AppPilotResult<void>>;
-  restart(request: LaunchRequest): Promise<AppPilotResult<void>>;
-  shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>>;
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>>;
-  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>>;
-  clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>>;
-  tap(request: PointRequest): Promise<AppPilotResult<void>>;
-  swipe(request: SwipeRequest): Promise<AppPilotResult<void>>;
-  logs(request: LogsRequest): Promise<AppPilotResult<LogsResult>>;
-}
-
-/** Physical AppPilot semantics. Platform and transport details remain behind the selected identity. */
-export interface AppPilotOperationPort extends AppPilotRuntimePort {
+/** The standalone CLI and callers use the same registered action lifecycle. */
+export interface AppPilotOperationPort {
   identify(request: IdentifyRequest): Promise<AppPilotResult<AppPilotIdentity>>;
+  executeAction(input: ActionInvocationInput): Promise<AppPilotResult<unknown>>;
+  actions(request: { identity?: AppPilotIdentity; category?: string }): Promise<AppPilotResult<Omit<ActionSpec, "exportToExternalRegistry">[]>>;
+  record(id: string): AppPilotResult<ActionRecord>;
+  clearRecords(): void;
   environmentRegistry(request: { projectPath: string }): Promise<AppPilotResult<EnvironmentRegistryResult>>;
 }

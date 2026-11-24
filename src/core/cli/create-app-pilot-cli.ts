@@ -1,4 +1,5 @@
-import { EnvironmentActionCommand } from "./commands/environment-action-command.ts";
+import { ActionsCommand, RecordCommand } from "./commands/action-query-command.ts";
+import { ActionCommand } from "./commands/environment-action-command.ts";
 import { EnvironmentRegistryCommand } from "./commands/environment-registry-command.ts";
 import type { LogStore } from "../../telemetry/log-store.ts";
 import type { AppPilotOperationPort } from "../port/app-pilot-operation-port.ts";
@@ -23,7 +24,10 @@ export function createAppPilotCli(
   logStore: LogStore,
 ): AppPilotCli {
   return new AppPilotCli(new Map<string, AppPilotCommand>([
-    ["environment-action", new EnvironmentActionCommand(operationPort)],
+    ["action", new ActionCommand(operationPort)],
+    ["actions", new ActionsCommand(operationPort)],
+    ["record", new RecordCommand(operationPort)],
+    ["environment-action", new ActionCommand(operationPort, true)],
     ["environment-registry", new EnvironmentRegistryCommand(operationPort)],
     ["identify", new IdentifyCommand(operationPort)],
     ["install", new InstallCommand(operationPort)],
@@ -37,6 +41,6 @@ export function createAppPilotCli(
     ["swipe", new SwipeCommand(operationPort)],
     ["logs", new LogsCommand(operationPort)],
     ["setup", new SetupCommand(logStore)],
-    ["log", new LogCommand(logStore)],
+    ["log", new LogCommand(logStore, operationPort)],
   ]));
 }

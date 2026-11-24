@@ -7,14 +7,15 @@ export class LogsCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => {
+    return invokeOperation(args, id => {
       const match = readOption(args, "--match");
-      return this.operationPort.logs({
+      return this.operationPort.executeAction({
+        id, action: "app.logs",
         identity: readIdentityOption(args),
         appId: readOption(args, "--app-id"),
-        outputPath: readOption(args, "--output-path"),
+        params: { outputPath: readOption(args, "--output-path"),
         offset: readNumberOption(args, "--offset"),
-        ...(match ? { match } : {}),
+        ...(match ? { match } : {}) },
       });
     });
   }

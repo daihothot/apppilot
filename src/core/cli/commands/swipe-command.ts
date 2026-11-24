@@ -7,12 +7,9 @@ export class SwipeCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.swipe({
-      identity: readIdentityOption(args),
-      fromX: readNumberOption(args, "--from-x"),
-      fromY: readNumberOption(args, "--from-y"),
-      toX: readNumberOption(args, "--to-x"),
-      toY: readNumberOption(args, "--to-y"),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "input.swipe", identity: readIdentityOption(args),
+      params: { fromX: readNumberOption(args, "--from-x"), fromY: readNumberOption(args, "--from-y"), toX: readNumberOption(args, "--to-x"), toY: readNumberOption(args, "--to-y") },
     }));
   }
 }

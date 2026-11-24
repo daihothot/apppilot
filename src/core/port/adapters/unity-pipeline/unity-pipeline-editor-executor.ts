@@ -1,5 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { AppPilotExecutor } from "../../../action/app-pilot-executor.ts";
 import { EDITOR_CLEAR_DATA_SCRIPT } from "./editor-clear-data-script.ts";
-import { readPrelinkDeviceActions, runPrelinkDeviceActions, type DeviceActionDeclaration } from "../../../environment/device-environment-actions.ts";
 import {
   UnityPipelineTool,
   type UnityPipelineTransportResponse,
@@ -11,8 +12,6 @@ import type {
   AppPilotIdentity,
   AppPilotResult,
   RbtConfigRequest,
-  RbtConfigResult,
-  EnvironmentActionRequest,
 } from "../../app-pilot-operation-port.ts";
 import type { UnityPipelinePlatformExecutor } from "./unity-pipeline-platform-executor.ts";
 
@@ -36,7 +35,6 @@ type UnityEditorStateResult = AppPilotResult<UnityEditorState>;
 
 /** Executes the Unity Editor lifecycle through Unity Pipeline. */
 export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecutor {
-  static readonly environmentActionIds = ["app.clear_data"] as const;
   readonly platformType = UNITY_EDITOR_PLATFORM_TYPE;
   private readonly readinessTimeoutMs: number;
   private readonly pollIntervalMs: number;
@@ -63,10 +61,10 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     };
   }
 
-  private async readInstance(): Promise<AppPilotResult<{ version: string; project: string }> | undefined> {
-    const status = await this.invoke("status");
+  private async readInstance(signal?: AbortSignal): Promise<AppPilotResult<{ version: string; project: string }> | undefined> {
+    const status = await this.invoke("status", signal);
     if (!status.success || status.status !== "completed") {
-      return failure("unity_editor_status_failed", "The connected Unity Editor status could not be read.");
+      return failure("unity_editor_status_failed", status.error ?? "The connected Unity Editor status could not be read.");
     }
     // UnityPipelineTool owns decoding the external status response.
     const result = status.result as { count: number; instances: Array<{ version: string; project: string }> };
@@ -77,8 +75,24 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     return { ok: true, value: result.instances[0]! };
   }
 
-  async start(identity: AppPilotIdentity, parameters?: Readonly<Record<string, string>>): Promise<AppPilotResult<void>> {
-    const current = await this.readEditorState();
+  async resolveExecutor(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<AppPilotExecutor>> {
+    const project = await this.readProject(identity, signal);
+    if (!project.ok) {
+      return failure("execution_selection_unavailable", project.code + ": " + project.message + " Call identify again.", true);
+    }
+    const path = project.value;
+    return { ok: true, value: {
+      launch: (request, signal) => this.start(identity, request.parameters, signal, path),
+      shutdown: (_request, signal) => this.stop(identity, signal, path),
+      isRunning: (_request, signal) => this.isRunning(identity, signal, path),
+      writeRbtConfig: (request, signal) => this.writeRbtConfig(path, request, signal),
+      clearRbtConfig: (_request, signal) => this.clearRbtConfig(path, signal),
+      clearData: (_request, signal) => this.clearData(identity, path, signal),
+    } };
+  }
+
+  async start(identity: AppPilotIdentity, parameters?: Readonly<Record<string, string>>, signal?: AbortSignal, projectPath?: string): Promise<AppPilotResult<void>> {
+    const current = await this.readEditorState(signal, projectPath);
     if (!current.ok) return current;
     const identityResult = this.requireIdentity(current.value, identity);
     if (!identityResult.ok) return identityResult;
@@ -92,8 +106,9 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     }
     if (current.value.playMode === "playing") return success();
 
-    const project = await this.readProject(identity);
+    const project = projectPath ? { ok: true as const, value: projectPath } : await this.readProject(identity, signal);
     if (!project.ok) return project;
+    signal?.throwIfAborted();
     const directory = join(project.value, "Library", "GuruLaunch");
     const file = join(directory, "launch-args.json");
     try {
@@ -107,70 +122,55 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     } catch (error) {
       return failure("unity_launch_args_write_failed", error instanceof Error ? error.message : String(error));
     }
-    const play = await this.invoke("editor_play");
+    const play = await this.invoke("editor_play", signal, projectPath);
     if (!play.success || play.status !== "completed") {
       return failure("unity_play_mode_start_failed", "The Unity Editor did not accept the Play Mode start request.");
     }
-    return this.waitForEditorPlayMode(identity, "playing");
+    return this.waitForEditorPlayMode(identity, "playing", signal, projectPath);
   }
 
-  async writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
-    const actions = readPrelinkDeviceActions(request.entries);
-    if (!actions.ok) return actions;
-    const current = await this.readEditorState();
-    if (!current.ok) return current;
-    const identity = this.requireIdentity(current.value, request.identity);
-    if (!identity.ok) return identity;
-    if (current.value.playMode === "playing") {
-      return failure("rbt_config_target_running", "Stop the Unity Editor before writing RBT startup configuration.");
-    }
-    const project = await this.readProject(request.identity);
-    if (!project.ok) return project;
-    const executed = await runPrelinkDeviceActions(actions.value, UnityPipelineEditorExecutor.environmentActionIds, action => this.executeEnvironmentAction(project.value, action));
-    if (!executed.ok) return executed;
-    const directory = join(project.value, "Library", "GuruRbt");
+  private async writeRbtConfig(projectPath: string, request: RbtConfigRequest, signal?: AbortSignal): Promise<AppPilotResult<void>> {
+    signal?.throwIfAborted();
+    const directory = join(projectPath, "Library", "GuruRbt");
     const file = join(directory, "rbt-config.json");
     try {
       mkdirSync(directory, { recursive: true });
       writeFileSync(`${file}.tmp`, JSON.stringify(request.entries));
       renameSync(`${file}.tmp`, file);
-      return executed;
+      return success();
     } catch (error) {
       return failure("rbt_config_write_failed", error instanceof Error ? error.message : String(error));
     }
   }
 
-  async environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
-    if (!(UnityPipelineEditorExecutor.environmentActionIds as readonly string[]).includes(request.action))
-      return failure("environment_action_unsupported", `Unsupported environment action: ${request.action}`);
-    const current = await this.readEditorState();
+  private async isRunning(identity: AppPilotIdentity, signal?: AbortSignal, projectPath?: string): Promise<AppPilotResult<boolean>> {
+    const current = await this.readEditorState(signal, projectPath);
     if (!current.ok) return current;
-    const identity = this.requireIdentity(current.value, request.identity);
-    if (!identity.ok) return identity;
-    if (current.value.playMode === "playing") return failure("rbt_config_target_running", "Stop the Unity Editor before clearing app data.");
-    const project = await this.readProject(request.identity);
-    return project.ok ? this.executeEnvironmentAction(project.value, { action: request.action, params: request.params ?? {} }) : project;
+    const verified = this.requireIdentity(current.value, identity);
+    return verified.ok ? { ok: true, value: current.value.playMode === "playing" } : verified;
   }
 
-  private async executeEnvironmentAction(projectPath: string, request: DeviceActionDeclaration): Promise<AppPilotResult<{ action: string }>> {
-    if (Object.keys(request.params).length) return failure("environment_action_invalid_params", "app.clear_data accepts no parameters.");
+  private async clearData(identity: AppPilotIdentity, projectPath: string, signal?: AbortSignal): Promise<AppPilotResult<void>> {
+    const running = await this.isRunning(identity, signal, projectPath);
+    if (!running.ok) return running;
+    if (running.value) return failure("rbt_config_target_running", "Stop Unity before clearing its app data.");
+    signal?.throwIfAborted();
     const file = join(projectPath, "Library", "AppPilot", "AppPilotEditorClearData.cs");
     try {
       mkdirSync(join(projectPath, "Library", "AppPilot"), { recursive: true });
       writeFileSync(file, EDITOR_CLEAR_DATA_SCRIPT);
-      const response = await this.unityPipeline.execute({ operation: "run_script", projectPath, file, entry: "AppPilotEditorClearData.Execute", timeoutSeconds: 60 });
+      const response = await this.unityPipeline.execute({ operation: "run_script", projectPath, file, entry: "AppPilotEditorClearData.Execute", timeoutSeconds: 60, signal });
       if (!response.success) return failure("environment_action_failed", response.error ?? JSON.stringify(response.errors));
       const result = response.result as { success?: boolean; error?: string; result?: { cleared?: boolean } } | undefined;
       if (!result?.success || result.result?.cleared !== true) return failure("environment_action_failed", JSON.stringify(response.result));
-      return { ok: true, value: { action: request.action } };
+      return success();
     } catch (error) { return failure("environment_action_failed", error instanceof Error ? error.message : String(error)); }
     finally { rmSync(file, { force: true }); }
   }
 
-  async clearRbtConfig(identity: AppPilotIdentity): Promise<AppPilotResult<void>> {
-    const project = await this.readProject(identity);
-    if (!project.ok) return project;
-    const file = join(project.value, "Library", "GuruRbt", "rbt-config.json");
+  private async clearRbtConfig(projectPath: string, signal?: AbortSignal): Promise<AppPilotResult<void>> {
+    signal?.throwIfAborted();
+    const file = join(projectPath, "Library", "GuruRbt", "rbt-config.json");
     try {
       rmSync(file, { force: true });
       rmSync(`${file}.tmp`, { force: true });
@@ -180,16 +180,16 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     }
   }
 
-  private async readProject(identity: AppPilotIdentity): Promise<AppPilotResult<string>> {
-    const instance = await this.readInstance();
+  private async readProject(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<string>> {
+    const instance = await this.readInstance(signal);
     if (!instance) return failure("unity_editor_unavailable", "No Unity Editor is connected.", true);
     if (!instance.ok) return instance;
     const verified = this.requireIdentity({ unityVersion: instance.value.version }, identity);
     return verified.ok ? { ok: true, value: instance.value.project } : verified;
   }
 
-  async stop(identity: AppPilotIdentity): Promise<AppPilotResult<void>> {
-    const current = await this.readEditorState();
+  async stop(identity: AppPilotIdentity, signal?: AbortSignal, projectPath?: string): Promise<AppPilotResult<void>> {
+    const current = await this.readEditorState(signal, projectPath);
     if (!current.ok) return current;
     const identityResult = this.requireIdentity(current.value, identity);
     if (!identityResult.ok) return identityResult;
@@ -203,20 +203,24 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
     }
     if (current.value.playMode === "stopped") return success();
 
-    const stop = await this.invoke("editor_stop");
+    const stop = await this.invoke("editor_stop", signal, projectPath);
     if (!stop.success || stop.status !== "completed") {
-      return failure("unity_play_mode_stop_failed", "The Unity Editor did not accept the Play Mode stop request.");
+      const reason = stop.errors?.length ? JSON.stringify(stop.errors) : stop.error;
+      return failure("unity_play_mode_stop_failed", reason ?? "The Unity Editor did not accept the Play Mode stop request.");
     }
-    return this.waitForEditorPlayMode(identity, "stopped");
+    return this.waitForEditorPlayMode(identity, "stopped", signal, projectPath);
   }
 
   private async waitForEditorPlayMode(
     identity: AppPilotIdentity,
     expected: "playing" | "stopped",
+    signal?: AbortSignal,
+    projectPath?: string,
   ): Promise<AppPilotResult<void>> {
     const deadline = Date.now() + this.readinessTimeoutMs;
     while (true) {
-      const observed = await this.readEditorState();
+      signal?.throwIfAborted();
+      const observed = await this.readEditorState(signal, projectPath);
       if (observed.ok) {
         const identityResult = this.requireIdentity(observed.value, identity);
         if (!identityResult.ok) return identityResult;
@@ -234,12 +238,12 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
           ? failure("unity_play_mode_start_timeout", "The Unity Editor did not become ready in Play Mode before the platform timeout.")
           : failure("unity_play_mode_stop_timeout", "The Unity Editor did not leave Play Mode before the platform timeout.");
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(this.pollIntervalMs, remainingMs)));
+      await delay(Math.min(this.pollIntervalMs, remainingMs), undefined, { signal });
     }
   }
 
-  private async readEditorState(): Promise<UnityEditorStateResult> {
-    const status = await this.invoke("editor_status");
+  private async readEditorState(signal?: AbortSignal, projectPath?: string): Promise<UnityEditorStateResult> {
+    const status = await this.invoke("editor_status", signal, projectPath);
     const state = isRecord(status.result) ? status.result : undefined;
     if (!status.success
       || status.status !== "completed"
@@ -251,7 +255,7 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
       || typeof state.unityVersion !== "string") {
       return failure(
         "unity_play_mode_status_failed",
-        "The Unity Editor Play Mode status could not be read.",
+        status.error ?? "The Unity Editor Play Mode status could not be read.",
         true,
       );
     }
@@ -292,9 +296,11 @@ export class UnityPipelineEditorExecutor implements UnityPipelinePlatformExecuto
 
   private invoke(
     operation: "status" | "editor_status" | "editor_play" | "editor_stop",
+    signal?: AbortSignal,
+    projectPath?: string,
   ): Promise<UnityPipelineTransportResponse> {
     return this.unityPipeline.execute({
-      operation,
+      operation, signal, projectPath,
       timeoutSeconds: this.commandTimeoutSeconds,
     });
   }

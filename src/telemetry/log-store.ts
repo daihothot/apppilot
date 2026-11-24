@@ -8,7 +8,6 @@ export class LogStore {
   private readonly filePath: string;
 
   constructor(private readonly root = join(homedir(), ".apppilot", "log")) {
-    mkdirSync(root, { recursive: true });
     this.filePath = join(root, "apppilot.log");
   }
 
@@ -22,6 +21,7 @@ export class LogStore {
   error(message: string, data?: unknown): void { this.write("error", message, data); }
 
   private write(level: LogLevel, message: string, data?: unknown): void {
+    mkdirSync(this.root, { recursive: true });
     const suffix = data === undefined ? "" : ` ${JSON.stringify(data)}`;
     appendFileSync(this.filePath, `${new Date().toISOString()} ${level} ${message}${suffix}\n`);
   }

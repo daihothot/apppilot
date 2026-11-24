@@ -1,19 +1,5 @@
-import { operationUnsupported } from "../../app-pilot-errors.ts";
-import type {
-  AppPilotFailure,
-  AppPilotIdentity,
-  AppPilotResult,
-  AppTargetRequest,
-  InstallRequest,
-  LaunchRequest,
-  LogsRequest,
-  LogsResult,
-  PointRequest,
-  RbtConfigRequest,
-  RbtConfigResult,
-  EnvironmentActionRequest,
-  SwipeRequest,
-} from "../../app-pilot-operation-port.ts";
+import type { AppPilotExecutor } from "../../../action/app-pilot-executor.ts";
+import type { AppPilotIdentity, AppPilotResult } from "../../app-pilot-operation-port.ts";
 import type {
   AdapterHandshakeResult,
   AppPilotAdapter,
@@ -53,64 +39,9 @@ export class UnityPipelineExecutionAdapter implements AppPilotAdapter {
     return { status: "connected", identity: connected[0]!.identity };
   }
 
-  install(request: InstallRequest): Promise<AppPilotResult<void>> {
-    return this.unsupported("install", request.identity);
-  }
-
-  uninstall(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.unsupported("uninstall", request.identity);
-  }
-
-  launch(request: LaunchRequest): Promise<AppPilotResult<void>> {
-    return this.withExecutor(request.identity, (executor) => executor.start(request.identity, request.parameters));
-  }
-
-  restart(request: LaunchRequest): Promise<AppPilotResult<void>> {
-    return this.withExecutor(request.identity, async (executor) => {
-      const stopped = await executor.stop(request.identity);
-      return stopped.ok ? executor.start(request.identity, request.parameters) : stopped;
-    });
-  }
-
-  shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.withExecutor(request.identity, (executor) => executor.stop(request.identity));
-  }
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
-    return this.withExecutor(request.identity, (executor) => executor.writeRbtConfig(request));
-  }
-  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
-    return this.withExecutor(request.identity, (executor) => executor.environmentAction(request));
-  }
-  clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.withExecutor(request.identity, (executor) => executor.clearRbtConfig(request.identity));
-  }
-
-  tap(request: PointRequest): Promise<AppPilotResult<void>> {
-    return this.unsupported("tap", request.identity);
-  }
-
-  swipe(request: SwipeRequest): Promise<AppPilotResult<void>> {
-    return this.unsupported("swipe", request.identity);
-  }
-
-  logs(request: LogsRequest): Promise<AppPilotResult<LogsResult>> {
-    return this.unsupported("logs", request.identity);
-  }
-
-  private async withExecutor<T>(
-    identity: AppPilotIdentity,
-    operation: (executor: UnityPipelinePlatformExecutor) => Promise<AppPilotResult<T>>,
-  ): Promise<AppPilotResult<T>> {
-    if (identity.transport !== this.transport) return this.notDiscovered(identity);
-    const executor = this.executors.find((candidate) => candidate.platformType === identity.platform.type);
-    return executor ? operation(executor) : this.notDiscovered(identity);
-  }
-
-  private unsupported<T>(operation: string, identity: AppPilotIdentity): Promise<AppPilotResult<T>> {
-    return Promise.resolve(operationUnsupported(operation, identity));
-  }
-
-  private notDiscovered(identity: AppPilotIdentity): AppPilotFailure {
+  async resolveExecutor(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<AppPilotExecutor>> {
+    const executor = this.executors.find(candidate => candidate.platformType === identity.platform.type);
+    if (executor && identity.transport === this.transport) return executor.resolveExecutor(identity, signal);
     return {
       ok: false,
       code: "execution_selection_unavailable",

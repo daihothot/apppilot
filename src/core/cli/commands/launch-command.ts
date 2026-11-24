@@ -7,10 +7,10 @@ export class LaunchCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.launch({
-      identity: readIdentityOption(args),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "app.launch", identity: readIdentityOption(args),
       appId: readOption(args, "--app-id"),
-      parameters: readDictionaryOptions(args, "--parameter"),
+      params: { parameters: readDictionaryOptions(args, "--parameter") },
     }));
   }
 }

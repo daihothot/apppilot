@@ -1,8 +1,11 @@
+import { actionTestPort } from "./action-test-port.ts";
+import { AdbExecutionAdapter } from "../../src/core/port/adapters/adb/adb-adapter.ts";
+import type { ActionInvocationInput } from "../../src/core/action/action.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AppPilotIdentity, AppPilotOperationPort, RbtConfigRequest } from "../../src/core/port/app-pilot-operation-port.ts";
+import type { AppPilotIdentity, AppPilotOperationPort } from "../../src/core/port/app-pilot-operation-port.ts";
 import { UnityPipelineTool, type UnityPipelineRequest, type UnityPipelineTransportResponse } from "../../src/core/port/adapters/unity-pipeline/unity-pipeline-tool.ts";
 import { UnityPipelineEditorExecutor } from "../../src/core/port/adapters/unity-pipeline/unity-pipeline-editor-executor.ts";
 import { UnityPipelineExecutionAdapter } from "../../src/core/port/adapters/unity-pipeline/unity-pipeline-execution-adapter.ts";
@@ -20,19 +23,19 @@ test("Editor separates launch arguments and RBT config across launch, restart an
   try {
     const transport = new EditorTransport(project);
     const executor = new UnityPipelineEditorExecutor(transport);
-    const adapter = new UnityPipelineExecutionAdapter([executor]);
+    const adapter = actionTestPort(new UnityPipelineExecutionAdapter([executor]));
     const rbt = join(project, "Library/GuruRbt/rbt-config.json");
     const launch = join(project, "Library/GuruLaunch/launch-args.json");
     const entries = { guru_rbt_startup: JSON.stringify({ startupId: 'quoted "startup" = value' }) };
 
-    expect(await executor.writeRbtConfig({ identity: editor, entries })).toEqual({ ok: true, value: { actions: [] } });
+    expect(await adapter.writeRbtConfig({ identity: editor, entries })).toEqual({ ok: true, value: { actions: [] } });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
     expect(existsSync(`${rbt}.tmp`)).toBe(false);
     transport.beforePlay = () => expect(JSON.parse(readFileSync(launch, "utf8"))).toEqual({ guru_debug: "true" });
     expect(await adapter.launch({ identity: editor, parameters: { guru_debug: "true" } })).toEqual({ ok: true, value: undefined });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
 
-    expect(await executor.writeRbtConfig({ identity: editor, entries: { guru_rbt_startup: "{}" } }))
+    expect(await adapter.writeRbtConfig({ identity: editor, entries: { guru_rbt_startup: "{}" } }))
       .toMatchObject({ ok: false, code: "rbt_config_target_running" });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
     expect(await executor.start(editor, { guru_debug: "changed" })).toEqual({ ok: true, value: undefined });
@@ -43,10 +46,10 @@ test("Editor separates launch arguments and RBT config across launch, restart an
     expect(JSON.parse(readFileSync(launch, "utf8"))).toEqual({ guru_debug: "false" });
     expect(JSON.parse(readFileSync(rbt, "utf8"))).toEqual(entries);
     writeFileSync(`${rbt}.tmp`, "unfinished");
-    expect(await executor.clearRbtConfig(editor)).toEqual({ ok: true, value: undefined });
+    expect(await adapter.clearRbtConfig(editor)).toEqual({ ok: true, value: undefined });
     expect(existsSync(rbt)).toBe(false);
     expect(existsSync(`${rbt}.tmp`)).toBe(false);
-    expect(await executor.clearRbtConfig(editor)).toEqual({ ok: true, value: undefined });
+    expect(await adapter.clearRbtConfig(editor)).toEqual({ ok: true, value: undefined });
     expect(JSON.parse(readFileSync(launch, "utf8"))).toEqual({ guru_debug: "false" });
   } finally {
     rmSync(project, { recursive: true, force: true });
@@ -72,33 +75,33 @@ test("Editor launch without parameters removes the previous launch arguments bef
 
 test("Android config is atomically published and rejects a running app while launch keeps intent extras", async () => {
   const transport = new AndroidTransport();
-  const executor = new AdbAndroidExecutor(transport);
-  expect(await executor.launch(android, { identity: android, appId: "example.app" })).toEqual({ ok: true, value: undefined });
+  const executor = actionTestPort(new AdbExecutionAdapter(new AdbAndroidExecutor(transport)));
+  expect(await executor.launch({ identity: android, appId: "example.app" })).toEqual({ ok: true, value: undefined });
   expect(transport.calls.some(args => args.includes("monkey"))).toBe(true);
-  expect(await executor.launch(android, { identity: android, appId: "example.app", parameters: { guru_debug: "true", guru_ws_client_ip_port: "127.0.0.1:18083" } })).toEqual({ ok: true, value: undefined });
+  expect(await executor.launch({ identity: android, appId: "example.app", parameters: { guru_debug: "true", guru_ws_client_ip_port: "127.0.0.1:18083" } })).toEqual({ ok: true, value: undefined });
   expect(transport.calls.find(args => args.includes("start"))).toContain("--es");
   expect(transport.calls.some(args => args.includes("push"))).toBe(false);
   const entries = { guru_rbt_startup: JSON.stringify({ startupId: 'quote " and spaces = preserved' }) };
   const request = { identity: android, appId: "example.app", entries };
-  expect(await executor.writeRbtConfig(android, request)).toEqual({ ok: true, value: { actions: [] } });
+  expect(await executor.writeRbtConfig(request)).toEqual({ ok: true, value: { actions: [] } });
   expect(transport.pushedEntries).toEqual(entries);
   const writes = transport.calls.filter(args => args.includes("mkdir") || args.includes("push") || args.includes("mv"));
   expect(writes.map(args => args.includes("mkdir") ? "mkdir" : args.includes("push") ? "push" : "mv")).toEqual(["mkdir", "push", "mv"]);
   expect(writes[2]!.slice(-2)).toEqual(["/sdcard/Android/data/example.app/files/GuruRbt/rbt-config.json.tmp", "/sdcard/Android/data/example.app/files/GuruRbt/rbt-config.json"]);
   expect(existsSync(transport.pushedPath!)).toBe(false);
   transport.running = true;
-  expect(await executor.writeRbtConfig(android, request)).toMatchObject({ ok: false, code: "rbt_config_target_running" });
+  expect(await executor.writeRbtConfig(request)).toMatchObject({ ok: false, code: "rbt_config_target_running" });
   expect(transport.calls.filter(args => args.includes("push"))).toHaveLength(1);
-  expect(await executor.clearRbtConfig(android, request)).toEqual({ ok: true, value: undefined });
-  expect(await executor.clearRbtConfig(android, request)).toEqual({ ok: true, value: undefined });
+  expect(await executor.clearRbtConfig(android, request.appId)).toEqual({ ok: true, value: undefined });
+  expect(await executor.clearRbtConfig(android, request.appId)).toEqual({ ok: true, value: undefined });
   expect(transport.calls.at(-1)!.slice(-4)).toEqual(["rm", "-f", "/sdcard/Android/data/example.app/files/GuruRbt/rbt-config.json", "/sdcard/Android/data/example.app/files/GuruRbt/rbt-config.json.tmp"]);
 });
 
 test("Android config upload failure releases its local temporary file", async () => {
   const transport = new AndroidTransport();
   transport.failPush = true;
-  const executor = new AdbAndroidExecutor(transport);
-  expect(await executor.writeRbtConfig(android, { identity: android, appId: "example.app", entries: { guru_rbt_startup: "{}" } }))
+  const executor = actionTestPort(new AdbExecutionAdapter(new AdbAndroidExecutor(transport)));
+  expect(await executor.writeRbtConfig({ identity: android, appId: "example.app", entries: { guru_rbt_startup: "{}" } }))
     .toMatchObject({ ok: false, code: "rbt_config_write_failed" });
   expect(transport.pushedEntries).toEqual({ guru_rbt_startup: "{}" });
   expect(existsSync(transport.pushedPath!)).toBe(false);
@@ -106,11 +109,13 @@ test("Android config upload failure releases its local temporary file", async ()
 });
 
 test("RBT config CLI preserves JSON entry values and requires at least one entry", async () => {
-  const writes: RbtConfigRequest[] = [];
+  const writes: ActionInvocationInput[] = [];
   const clears: unknown[] = [];
   const port = {
-    writeRbtConfig: async (request: RbtConfigRequest) => { writes.push(request); return { ok: true, value: undefined }; },
-    clearRbtConfig: async (request: unknown) => { clears.push(request); return { ok: true, value: undefined }; },
+    executeAction: async (request: ActionInvocationInput) => {
+      (request.action === "write-rbt-config" ? writes : clears).push(request);
+      return { ok: true, value: undefined };
+    },
   } as unknown as AppPilotOperationPort;
   const command = new WriteRbtConfigCommand(port);
   expect(await command.invoke(["--identity", JSON.stringify(android), "--app-id", "example.app"]))
@@ -118,9 +123,9 @@ test("RBT config CLI preserves JSON entry values and requires at least one entry
   expect(writes).toHaveLength(0);
   const value = JSON.stringify({ startupId: 'space " = value' });
   expect(await command.invoke(["--identity", JSON.stringify(android), "--app-id", "example.app", "--entry", `guru_rbt_startup=${value}`])).toMatchObject({ ok: true });
-  expect(writes).toEqual([{ identity: android, appId: "example.app", entries: { guru_rbt_startup: value } }]);
+  expect(writes).toMatchObject([{ action: "write-rbt-config", identity: android, appId: "example.app", params: { entries: { guru_rbt_startup: value } } }]);
   expect(await new ClearRbtConfigCommand(port).invoke(["--identity", JSON.stringify(android), "--app-id", "example.app"])).toMatchObject({ ok: true });
-  expect(clears).toEqual([{ identity: android, appId: "example.app" }]);
+  expect(clears).toMatchObject([{ action: "app.clear_rbt_config", identity: android, appId: "example.app" }]);
 });
 
 class EditorTransport extends UnityPipelineTool {

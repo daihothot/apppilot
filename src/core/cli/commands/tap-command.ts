@@ -7,10 +7,9 @@ export class TapCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.tap({
-      identity: readIdentityOption(args),
-      x: readNumberOption(args, "--x"),
-      y: readNumberOption(args, "--y"),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "input.tap", identity: readIdentityOption(args),
+      params: { x: readNumberOption(args, "--x"), y: readNumberOption(args, "--y") },
     }));
   }
 }

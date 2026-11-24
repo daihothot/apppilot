@@ -7,7 +7,7 @@ export class AdbTransport {
 
   constructor(private readonly executable = "adb") {}
 
-  execute(args: string[]): Promise<HostCommandResult> {
-    return this.hostCommands.run({ executable: this.executable, args });
+  execute(args: string[], options?: { signal?: AbortSignal }): Promise<HostCommandResult> {
+    return this.hostCommands.run({ executable: this.executable, args, signal: options?.signal });
   }
 }

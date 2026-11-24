@@ -21,6 +21,7 @@ export type UnityPipelineOperation =
 export interface UnityPipelineRequest {
   operation: UnityPipelineOperation;
   timeoutSeconds?: number;
+  signal?: AbortSignal;
   projectPath?: string;
   file?: string;
   entry?: string;
@@ -68,6 +69,7 @@ export class UnityPipelineTool {
       const command = await this.hostCommands.run({
         executable: this.executable,
         args: [...this.baseArgs, ...operationArgs],
+        signal: request.signal,
         timeoutMs: (timeoutSeconds + 5) * 1_000,
       });
       if (command.exitCode !== 0) {

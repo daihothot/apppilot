@@ -17,6 +17,9 @@ export class AppPilotCli {
 function helpText(): string {
   return `AppPilot
 
+  apppilot action --id <ID> --identity <JSON> --action <ACTION_ID> [--app-id <ID>] [--params <JSON>]
+  apppilot actions [--identity <JSON>] [--category <CATEGORY>]
+  apppilot record --id <ID>
   apppilot environment-registry --project-path <PATH>
   apppilot environment-action --identity <JSON> [--app-id <ID>] --action <ID> [--params <JSON>]
   apppilot identify [--transport unity-pipeline|adb]

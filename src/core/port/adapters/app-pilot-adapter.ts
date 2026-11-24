@@ -1,15 +1,14 @@
-import type {
-  AppPilotIdentity,
-  AppPilotRuntimePort,
-} from "../app-pilot-operation-port.ts";
+import type { AppPilotIdentity, AppPilotResult } from "../app-pilot-operation-port.ts";
+import type { AppPilotExecutor } from "../../action/app-pilot-executor.ts";
 
 export type AdapterHandshakeResult =
   | { status: "connected"; identity: AppPilotIdentity }
   | { status: "unavailable" }
   | { status: "failed"; code: string; message: string };
 
-/** One transport-specific implementation of the AppPilot runtime Port. */
-export interface AppPilotAdapter extends AppPilotRuntimePort {
+/** Selects a platform executor for one physical terminal. */
+export interface AppPilotAdapter {
   readonly transport: string;
   handshake(): Promise<AdapterHandshakeResult>;
+  resolveExecutor(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<AppPilotExecutor>>;
 }

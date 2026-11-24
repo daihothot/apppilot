@@ -1,35 +1,22 @@
-import { DEVICE_ENVIRONMENT_ACTIONS } from "../environment/device-environment-actions.ts";
+import { AppPilotAction, type ActionInvocationInput, type ActionSpec } from "../action/action.ts";
+import { ActionRecordStore } from "../action/action-record-store.ts";
+import { createActionRegistry } from "../action/registered-actions.ts";
 import { UnityPipelineTool } from "./adapters/unity-pipeline/unity-pipeline-tool.ts";
-import { UnityPipelineEditorExecutor } from "./adapters/unity-pipeline/unity-pipeline-editor-executor.ts";
-import { AdbAndroidExecutor } from "./adapters/adb/executors/adb-android-executor.ts";
 import { createAdbAdapter } from "./adapters/adb/adb-adapter.ts";
 import { AppPilotAdapterRegistry } from "./adapters/app-pilot-adapter-registry.ts";
-import type { AppPilotAdapter } from "./adapters/app-pilot-adapter.ts";
 import { createUnityPipelineAdapter } from "./adapters/unity-pipeline/unity-pipeline-execution-adapter.ts";
 import type {
-  AppPilotIdentity,
-  AppPilotOperationPort,
-  AppPilotResult,
-  AppTargetRequest,
-  IdentifyRequest,
-  InstallRequest,
-  LaunchRequest,
-  LogsRequest,
-  LogsResult,
-  PointRequest,
-  RbtConfigRequest,
-  RbtConfigResult,
-  EnvironmentActionRequest,
-  EnvironmentActionDefinition,
-  EnvironmentRegistryResult,
-  SwipeRequest,
+  AppPilotIdentity, AppPilotOperationPort, AppPilotResult, IdentifyRequest,
+  EnvironmentActionDefinition, EnvironmentRegistryResult, EnvironmentEvidenceSourceDefinition,
 } from "./app-pilot-operation-port.ts";
 
-/** Routes physical operations directly from the CLI to the selected Adapter. */
 export class AppPilotPort implements AppPilotOperationPort {
+  private readonly actionRegistry = createActionRegistry();
+
   constructor(
     private readonly registry: AppPilotAdapterRegistry,
     private readonly unityPipeline = new UnityPipelineTool(),
+    private readonly records = new ActionRecordStore(),
   ) {}
 
   async environmentRegistry(request: { projectPath: string }): Promise<AppPilotResult<EnvironmentRegistryResult>> {
@@ -38,26 +25,39 @@ export class AppPilotPort implements AppPilotOperationPort {
     const manifest: unknown = response.result;
     const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
     const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-    if (!record(manifest) || !Array.isArray(manifest.actions) || !Array.isArray(manifest.nativeEntries) || !Array.isArray(manifest.evidenceSources) || !manifest.evidenceSources.every(text))
+    if (!record(manifest) || !Array.isArray(manifest.actions) || !Array.isArray(manifest.nativeEntries) || !Array.isArray(manifest.evidenceSources))
       return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest requires actions and evidenceSources arrays." };
     const actions: Record<string, EnvironmentActionDefinition> = Object.create(null);
     for (const item of manifest.actions) {
-      if (!record(item) || !text(item.id) || !text(item.description) || !text(item.category) || !text(item.evidenceSource) || !record(item.params))
-        return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest action requires id, description, category, params and evidenceSource." };
+      if (!record(item) || !text(item.id) || !text(item.description) || !text(item.category) || !record(item.params))
+        return { ok: false, code: "environment_manifest_invalid", message: "SDK manifest action requires id, description, category, params." };
       if (Object.hasOwn(actions, item.id)) return { ok: false, code: "environment_manifest_invalid", message: `Duplicate SDK action: ${item.id}` };
-      actions[item.id] = { executor: "sdk", description: item.description, category: item.category, params: item.params, evidenceSource: item.evidenceSource };
+      actions[item.id] = { executor: "sdk", description: item.description, category: item.category, params: structuredClone(item.params) };
     }
-    const conflicts = DEVICE_ENVIRONMENT_ACTIONS.filter(item => Object.hasOwn(actions, item.id)).map(item => item.id);
+    const exportedActions = this.actionRegistry.list().map(entry => entry.spec).filter(spec => spec.exportToExternalRegistry);
+    const conflicts = exportedActions.filter(item => Object.hasOwn(actions, item.id)).map(item => item.id);
     if (conflicts.length) return { ok: false, code: "environment_action_conflict", message: `Conflicting environment actions: ${conflicts.join(", ")}` };
-    const sources = manifest.evidenceSources;
-    const missing = DEVICE_ENVIRONMENT_ACTIONS.filter(item => !sources.includes(item.evidenceSource));
-    if (missing.length) return { ok: false, code: "environment_evidence_source_unknown", message: missing.map(item => `${item.id}: ${item.evidenceSource}`).join(", ") };
-    for (const item of DEVICE_ENVIRONMENT_ACTIONS) {
-      const platforms: string[] = [];
-      if ((UnityPipelineEditorExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("unity_editor");
-      if ((AdbAndroidExecutor.environmentActionIds as readonly string[]).includes(item.id)) platforms.push("android");
-      actions[item.id] = { executor: "apppilot", description: item.description, category: item.category, params: item.params, evidenceSource: item.evidenceSource, platforms };
+    const evidenceSources: Record<string, EnvironmentEvidenceSourceDefinition> = Object.create(null);
+    for (const source of manifest.evidenceSources) {
+      if (!record(source) || !text(source.sourceId) || (source.purpose !== "business" && source.purpose !== "environment") || !text(source.kind)
+        || typeof source.description !== "string" || !record(source.queryCapabilities))
+        return { ok: false, code: "environment_manifest_invalid", message: "Evidence sources require sourceId, purpose, kind, description and queryCapabilities." };
+      if (Object.hasOwn(evidenceSources, source.sourceId))
+        return { ok: false, code: "environment_manifest_invalid", message: `Duplicate evidence source: ${source.sourceId}` };
+      const query = source.queryCapabilities;
+      if (!Array.isArray(query.operators) || !query.operators.every(text) || typeof query.supportsFieldSelection !== "boolean" || !Array.isArray(query.fields))
+        return { ok: false, code: "environment_manifest_invalid", message: `Invalid query capabilities: ${source.sourceId}` };
+      for (const field of query.fields) {
+        if (!record(field) || !text(field.name) || !text(field.kind) || typeof field.description !== "string" || typeof field.nullable !== "boolean"
+          || typeof field.filterable !== "boolean" || typeof field.selectable !== "boolean" || !Array.isArray(field.operators) || !field.operators.every(text))
+          return { ok: false, code: "environment_manifest_invalid", message: `Invalid source field: ${source.sourceId}` };
+      }
+      // This boundary decodes the external SDK snapshot. Retain its complete field metadata.
+      evidenceSources[source.sourceId] = { purpose: source.purpose, kind: source.kind,
+        description: source.description, queryCapabilities: structuredClone(query) as EnvironmentEvidenceSourceDefinition["queryCapabilities"] };
     }
+    for (const item of exportedActions)
+      actions[item.id] = { executor: "apppilot", description: item.description, category: item.category, params: structuredClone(item.params) };
     const entryIds = new Set<string>();
     for (const entry of manifest.nativeEntries) {
       if (!record(entry) || !text(entry.id) || !text(entry.description) || !text(entry.feedbackKey)
@@ -71,7 +71,8 @@ export class AppPilotPort implements AppPilotOperationPort {
         action.nativeEntry = entry.id;
       }
     }
-    return { ok: true, value: { environmentActions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b))) } };
+    return { ok: true, value: { environmentActions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b))),
+      evidenceSources: Object.fromEntries(Object.entries(evidenceSources).sort(([a], [b]) => a.localeCompare(b))) } };
   }
 
   async identify(request: IdentifyRequest): Promise<AppPilotResult<AppPilotIdentity>> {
@@ -79,53 +80,40 @@ export class AppPilotPort implements AppPilotOperationPort {
     return selected.ok ? { ok: true, value: selected.identity } : selected;
   }
 
-  install(request: InstallRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.install(request));
-  }
-  uninstall(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.uninstall(request));
-  }
-  launch(request: LaunchRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.launch(request));
-  }
-  restart(request: LaunchRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.restart(request));
-  }
-  shutdown(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.shutdown(request));
-  }
-  writeRbtConfig(request: RbtConfigRequest): Promise<AppPilotResult<RbtConfigResult>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.writeRbtConfig(request));
-  }
-  environmentAction(request: EnvironmentActionRequest): Promise<AppPilotResult<{ action: string }>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.environmentAction(request));
-  }
-  clearRbtConfig(request: AppTargetRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.clearRbtConfig(request));
-  }
-  tap(request: PointRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.tap(request));
-  }
-  swipe(request: SwipeRequest): Promise<AppPilotResult<void>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.swipe(request));
-  }
-  logs(request: LogsRequest): Promise<AppPilotResult<LogsResult>> {
-    return this.withAdapter(request.identity, (adapter) => adapter.logs(request));
+  executeAction(input: ActionInvocationInput): Promise<AppPilotResult<unknown>> {
+    const action = this.actionRegistry.find(input.action)?.create(input) ?? new UnknownAction(input);
+    return action.run(signal => this.resolveExecutor(action.input.identity, signal), this.records);
   }
 
-  private async withAdapter<T>(
-    identity: AppPilotIdentity,
-    operation: (adapter: AppPilotAdapter) => Promise<AppPilotResult<T>>,
-  ): Promise<AppPilotResult<T>> {
+  async actions({ identity, category }: { identity?: AppPilotIdentity; category?: string }): Promise<AppPilotResult<Omit<ActionSpec, "exportToExternalRegistry">[]>> {
+    const registrations = this.actionRegistry.list().filter(entry => category === undefined || entry.spec.category === category);
+    if (identity) {
+      const executor = await this.resolveExecutor(identity);
+      if (!executor.ok) return executor;
+      const supported = registrations.filter(entry =>
+        entry.create({ id: "discovery", action: entry.spec.id, identity }).supports(executor.value));
+      return { ok: true, value: supported.map(({ spec: { exportToExternalRegistry: _, ...spec } }) => structuredClone(spec)) };
+    }
+    return { ok: true, value: registrations.map(({ spec: { exportToExternalRegistry: _, ...spec } }) => structuredClone(spec)) };
+  }
+
+  record(id: string) { return this.records.read(id); }
+  clearRecords(): void { this.records.clear(); }
+
+  private async resolveExecutor(identity: AppPilotIdentity, signal?: AbortSignal) {
     const selected = this.registry.resolve(identity);
-    if (!selected.ok) return selected;
-    return operation(selected.value);
+    return selected.ok ? selected.value.resolveExecutor(identity, signal) : selected;
   }
 }
 
+class UnknownAction extends AppPilotAction<never> {
+  supports() { return false; }
+  protected async execute(): Promise<never> { throw new Error("An unregistered action cannot execute."); }
+}
+
 /** Default discovery order is stable: Unity Pipeline, then ADB. */
-export function createAppPilotPort(): AppPilotPort {
+export function createAppPilotPort(records?: ActionRecordStore): AppPilotPort {
   return new AppPilotPort(
-    new AppPilotAdapterRegistry([createUnityPipelineAdapter(), createAdbAdapter()]),
+    new AppPilotAdapterRegistry([createUnityPipelineAdapter(), createAdbAdapter()]), undefined, records,
   );
 }

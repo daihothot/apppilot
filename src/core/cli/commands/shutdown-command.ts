@@ -7,8 +7,8 @@ export class ShutdownCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.shutdown({
-      identity: readIdentityOption(args),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "app.shutdown", identity: readIdentityOption(args),
       appId: readOption(args, "--app-id"),
     }));
   }

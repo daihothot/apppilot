@@ -7,10 +7,10 @@ export class InstallCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.install({
-      identity: readIdentityOption(args),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "app.install", identity: readIdentityOption(args),
       appId: readOption(args, "--app-id"),
-      artifactPath: readOption(args, "--artifact-path"),
+      params: { artifactPath: readOption(args, "--artifact-path") },
     }));
   }
 }

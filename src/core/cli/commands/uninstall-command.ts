@@ -7,8 +7,8 @@ export class UninstallCommand implements AppPilotCommand {
   constructor(private readonly operationPort: AppPilotOperationPort) {}
 
   invoke(args: string[]): Promise<object> {
-    return invokeOperation(args, () => this.operationPort.uninstall({
-      identity: readIdentityOption(args),
+    return invokeOperation(args, id => this.operationPort.executeAction({
+      id, action: "app.uninstall", identity: readIdentityOption(args),
       appId: readOption(args, "--app-id"),
     }));
   }

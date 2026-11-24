@@ -1,65 +1,51 @@
 import { expect, test } from "bun:test";
 import type { AppPilotAdapter } from "../../src/core/port/adapters/app-pilot-adapter.ts";
-import { AppPilotAdapterRegistry } from "../../src/core/port/adapters/app-pilot-adapter-registry.ts";
-import type { AppPilotIdentity, AppPilotResult, LogsResult } from "../../src/core/port/app-pilot-operation-port.ts";
-import { AppPilotPort } from "../../src/core/port/app-pilot-port.ts";
+import { actionTestPort } from "./action-test-port.ts";
+import type { AppPilotIdentity, AppPilotResult } from "../../src/core/port/app-pilot-operation-port.ts";
 
 const identity: AppPilotIdentity = { transport: "fake", platform: { type: "android", version: "16" } };
 
-test("runtime semantics route every explicit identity without cached discovery", async () => {
+test("runtime actions route every explicit identity without cached discovery", async () => {
   const calls: string[] = [];
-  const adapter = fakeAdapter(calls);
-  const port = new AppPilotPort(
-    new AppPilotAdapterRegistry([adapter]),
-  );
-
+  const ok = (): AppPilotResult<void> => ({ ok: true, value: undefined });
+  const adapter: AppPilotAdapter = {
+    transport: "fake",
+    handshake: async () => { calls.push("handshake"); return { status: "connected", identity }; },
+    resolveExecutor: async selected => {
+      expect(selected).toEqual(identity);
+      calls.push("resolve");
+      return { ok: true, value: {
+        install: async () => { calls.push("install"); return ok(); },
+        launch: async () => { calls.push("launch"); return ok(); },
+        shutdown: async () => { calls.push("shutdown"); return ok(); },
+        isRunning: async () => ({ ok: true, value: false }),
+        writeRbtConfig: async () => { calls.push("writeRbtConfig"); return ok(); },
+        clearRbtConfig: async () => { calls.push("clearRbtConfig"); return ok(); },
+      } };
+    },
+  };
+  const port = actionTestPort(adapter);
   await port.install({ identity, appId: "app", artifactPath: "/app.apk" });
   await port.restart({ identity, appId: "app" });
   await port.writeRbtConfig({ identity, appId: "app", entries: { guru_rbt_startup: "{}" } });
-  await port.clearRbtConfig({ identity, appId: "app" });
-  expect(calls).toEqual(["install", "restart", "writeRbtConfig", "clearRbtConfig"]);
-  expect(await port.identify({})).toEqual({ ok: true, value: identity });
-  expect(calls).toEqual(["install", "restart", "writeRbtConfig", "clearRbtConfig", "handshake"]);
+  await port.clearRbtConfig(identity, "app");
+  expect(calls).toEqual(["resolve", "install", "resolve", "shutdown", "launch", "resolve", "writeRbtConfig", "resolve", "clearRbtConfig"]);
+  expect(await adapter.handshake()).toEqual({ status: "connected", identity });
 });
 
 test("an unavailable identity does not create or invalidate AppPilot state", async () => {
-  const adapter = fakeAdapter([]);
-  adapter.launch = async () => ({
-    ok: false,
-    code: "execution_selection_unavailable",
-    message: "disconnected",
-    requiresIdentify: true,
-  });
-  const port = new AppPilotPort(
-    new AppPilotAdapterRegistry([adapter]),
-  );
-
-  expect(await port.launch({ identity, appId: "app" })).toMatchObject({
-    ok: false,
-    code: "execution_selection_unavailable",
-  });
-  expect(await port.launch({ identity, appId: "app" })).toMatchObject({
-    ok: false,
-    code: "execution_selection_unavailable",
-  });
-});
-
-
-function fakeAdapter(calls: string[]): AppPilotAdapter {
-  const ok = async (): Promise<AppPilotResult<void>> => ({ ok: true, value: undefined });
-  return {
+  let attempts = 0;
+  const adapter: AppPilotAdapter = {
     transport: "fake",
-    handshake: async () => { calls.push("handshake"); return { status: "connected", identity }; },
-    install: async () => { calls.push("install"); return ok(); },
-    uninstall: ok,
-    launch: ok,
-    restart: async () => { calls.push("restart"); return ok(); },
-    shutdown: ok,
-    writeRbtConfig: async () => { calls.push("writeRbtConfig"); return { ok: true as const, value: { actions: [] } }; },
-    environmentAction: async request => ({ ok: true as const, value: { action: request.action } }),
-    clearRbtConfig: async () => { calls.push("clearRbtConfig"); return ok(); },
-    tap: ok,
-    swipe: ok,
-    logs: async (): Promise<AppPilotResult<LogsResult>> => ({ ok: true, value: { path: "/log" } }),
+    handshake: async () => ({ status: "connected", identity }),
+    resolveExecutor: async () => {
+      attempts++;
+      return { ok: false, code: "execution_selection_unavailable", message: "disconnected", requiresIdentify: true };
+    },
   };
-}
+  const port = actionTestPort(adapter);
+  for (let n = 0; n < 2; n++) {
+    expect(await port.launch({ identity, appId: "app" })).toMatchObject({ ok: false, code: "execution_selection_unavailable" });
+  }
+  expect(attempts).toBe(2);
+});
