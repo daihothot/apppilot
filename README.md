@@ -4,11 +4,7 @@ AppPilot is a physical execution plugin for install, launch, shutdown, input, an
 
 ## Architecture
 
-AppPilot has three layers:
-
-1. `AppPilotOperationPort` defines platform-neutral, transport-neutral physical semantics.
-2. Each Adapter owns one transport and implements the Port through that transport.
-3. Each Executor implements the semantics for one platform on its Adapter's transport.
+The Port owns Action registration, discovery, and dispatch. Each Adapter resolves a platform target for its transport. A per-call Executor supplies the supported physical operations for that target. Actions own validation, execution and cancellation, and the root settles its whole operation tree as a single record.
 
 Runtime discovery first selects an available Adapter, then that Adapter selects an available Executor. Default discovery follows registration order. Explicit transport discovery never falls back.
 
@@ -18,6 +14,9 @@ Runtime discovery first selects an available Adapter, then that Adapter selects 
 apppilot identify
 apppilot identify --transport unity-pipeline
 apppilot identify --transport adb
+apppilot actions [--identity '<IDENTITY_JSON>'] [--category ad]
+apppilot action --id mock-001 --identity '<IDENTITY_JSON>' --app-id com.example.app --action ad.interstitial.watch --params '{"steps":["click","close"]}'
+apppilot record --id mock-001
 
 apppilot install --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app --artifact-path /output/app.apk
 apppilot launch --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app
@@ -25,7 +24,7 @@ apppilot shutdown --identity '{"transport":"adb","platform":{"type":"android","v
 apppilot logs --identity '{"transport":"adb","platform":{"type":"android","version":"16"}}' --app-id com.example.app --output-path /output/logs
 ```
 
-The caller persists the identity returned by `identify` and passes it to every runtime operation. AppPilot keeps no runtime selection between commands.
+The caller persists the identity returned by `identify` and passes it to every runtime operation. AppPilot resolves the target again for each invocation. Keep the receipt ID to read the settled record. Records live in ~/.apppilot/records by default and can be isolated with APPPILOT_RECORDS_DIR.
 
 ## Package
 

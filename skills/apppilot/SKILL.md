@@ -9,7 +9,7 @@ AppPilot exposes physical operation semantics through a flat CLI. Project-level 
 
 For runtime operations, explicitly call `identify`, persist its returned identity in the caller, and pass that identity unchanged to each later command through `--identity`. Default discovery checks adapters and their platform executors in registration order. Specified transport discovery checks only that transport and never falls back.
 
-AppPilot is stateless between commands. If a runtime operation reports `requiresIdentify`, the caller must discover and persist a new identity before retrying.
+AppPilot resolves the target again for each command. If the result reports `requiresIdentify`, discover and persist a new identity before retrying.
 
 Read only the needed reference:
 
@@ -17,4 +17,4 @@ Read only the needed reference:
 - Install and lifecycle: [app-lifecycle.md](references/app-lifecycle.md)
 - Physical input and logs: [physical-evidence.md](references/physical-evidence.md)
 
-`environment-registry --project-path <path>` merges the connected Editor's SDK manifest with AppPilot device actions. It does not require a device identity. `environment-action --identity <JSON> [--app-id <ID>] --action <ID> [--params <JSON>]` performs one physical action. See [environment.md](references/environment.md).
+Use `actions [--identity <JSON>] [--category <category>]` to discover action declarations. Use `action --id <ID> --identity <JSON> --action <ID>` for a registered physical action and `record --id <ID>` to read its settled operation details. For environment configuration, preparation, and the Android Mock interstitial action, see [environment.md](references/environment.md).

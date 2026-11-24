@@ -7,3 +7,5 @@
 ```
 
 Use `--match <TEXT>` for filtered log output. AppPilot does not interpret project behavior.
+
+Pass a unique `--id` to each physical operation and use `apppilot record --id <ID>` to retrieve its execution details. Records include the terminal status, timing, child actions, and observed input events. Keep SDK or business evidence in the caller's verification flow. The record directory is `~/.apppilot/records` by default. `APPPILOT_RECORDS_DIR` selects another directory, and `apppilot log clear` clears the action records and the diagnostic log.
