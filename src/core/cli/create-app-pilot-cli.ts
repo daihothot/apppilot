@@ -1,6 +1,5 @@
-import { ActionsCommand, RecordCommand } from "./commands/action-query-command.ts";
+import { ActionsCommand, ReadAssetCommand, RecordCommand } from "./commands/action-query-command.ts";
 import { ActionCommand } from "./commands/environment-action-command.ts";
-import { EnvironmentRegistryCommand } from "./commands/environment-registry-command.ts";
 import type { LogStore } from "../../telemetry/log-store.ts";
 import type { AppPilotOperationPort } from "../port/app-pilot-operation-port.ts";
 import { AppPilotCli } from "./app-pilot-cli.ts";
@@ -28,7 +27,7 @@ export function createAppPilotCli(
     ["actions", new ActionsCommand(operationPort)],
     ["record", new RecordCommand(operationPort)],
     ["environment-action", new ActionCommand(operationPort, true)],
-    ["environment-registry", new EnvironmentRegistryCommand(operationPort)],
+    ["read-asset", new ReadAssetCommand(operationPort)],
     ["identify", new IdentifyCommand(operationPort)],
     ["install", new InstallCommand(operationPort)],
     ["uninstall", new UninstallCommand(operationPort)],

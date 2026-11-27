@@ -1,4 +1,5 @@
 import type { AppPilotExecutor } from "../../../../action/app-pilot-executor.ts";
+import { readAndroidAsset } from "./adb-read-asset.ts";
 import { interactWithInterstitial } from "./adb-interstitial.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -65,6 +66,10 @@ export class AdbAndroidExecutor {
     if (!target.ok) return target;
     const id = target.value;
     return { ok: true, value: {
+      readAsset: async (relativePath, appId) => {
+        const app = stringArgument(appId, "appId");
+        return app.ok ? readAndroidAsset(this.transport, id, app.value, relativePath) : app;
+      },
       install: (request, signal) => this.install(id, request, signal),
       uninstall: (request, signal) => this.uninstall(id, request, signal),
       launch: (request, signal) => this.launch(id, request, signal),
@@ -279,6 +284,9 @@ export class AdbAndroidExecutor {
   private async requireTarget(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<string>> {
     if (identity.transport !== "adb" || identity.platform.type !== this.platform) {
       return unavailable("The discovered ADB Android platform is no longer selected.");
+    }
+    if (identity.target !== undefined) {
+      return unavailable("ADB does not support a target in its execution identity. Call identify again.");
     }
     const discovered = await this.discoverTarget(signal);
     if (discovered.status === "unavailable") {

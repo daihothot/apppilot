@@ -5,6 +5,7 @@ export interface AppPilotIdentity {
     type: string;
     version: string;
   };
+  target?: string;
 }
 
 export interface AppPilotFailure {
@@ -18,6 +19,7 @@ export type AppPilotResult<T> = { ok: true; value: T } | AppPilotFailure;
 
 export interface IdentifyRequest {
   transport?: string;
+  projectPath?: string;
 }
 
 export interface AppPilotExecutionRequest {
@@ -46,27 +48,13 @@ export interface RbtConfigResult {
     completedAt: string;
   }>;
 }
-export interface EnvironmentActionDefinition {
-  executor: "sdk" | "apppilot";
-  description: string;
-  category: string;
-  params: Record<string, unknown>;
-  nativeEntry?: string;
+export interface ReadAssetRequest extends AppTargetRequest {
+  path?: string;
 }
-export interface EnvironmentEvidenceSourceDefinition {
-  purpose: "business" | "environment";
-  kind: string;
-  description: string;
-  queryCapabilities: {
-    operators: string[];
-    fields: Array<{ name: string; description: string; kind: string; nullable: boolean;
-      filterable: boolean; selectable: boolean; operators: string[]; example?: object | string | number | boolean | null }>;
-    supportsFieldSelection: boolean;
-  };
-}
-export interface EnvironmentRegistryResult {
-  environmentActions: Record<string, EnvironmentActionDefinition>;
-  evidenceSources: Record<string, EnvironmentEvidenceSourceDefinition>;
+
+export interface ReadAssetResult {
+  path: string;
+  content: string;
 }
 
 export interface InstallRequest extends AppTargetRequest {
@@ -100,8 +88,8 @@ export interface LogsResult {
 export interface AppPilotOperationPort {
   identify(request: IdentifyRequest): Promise<AppPilotResult<AppPilotIdentity>>;
   executeAction(input: ActionInvocationInput): Promise<AppPilotResult<unknown>>;
-  actions(request: { identity?: AppPilotIdentity; category?: string }): Promise<AppPilotResult<Omit<ActionSpec, "exportToExternalRegistry">[]>>;
+  actions(request: { identity?: AppPilotIdentity; category?: string; exportedOnly?: boolean }): Promise<AppPilotResult<Omit<ActionSpec, "exportToExternalRegistry">[]>>;
   record(id: string): AppPilotResult<ActionRecord>;
   clearRecords(): void;
-  environmentRegistry(request: { projectPath: string }): Promise<AppPilotResult<EnvironmentRegistryResult>>;
+  readAsset(request: ReadAssetRequest): Promise<AppPilotResult<ReadAssetResult>>;
 }

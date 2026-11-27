@@ -13,7 +13,7 @@ const directory = mkdtempSync(join(tmpdir(), "apppilot-test-records-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 export function actionTestPort(adapter: AppPilotAdapter) {
-  const port = new AppPilotPort(new AppPilotAdapterRegistry([adapter]), undefined, new ActionRecordStore(directory));
+  const port = new AppPilotPort(new AppPilotAdapterRegistry([adapter]), new ActionRecordStore(directory));
   return {
     install: ({ identity, appId, artifactPath }: InstallRequest) =>
       port.executeAction({ id: randomUUID(), action: "app.install", identity, appId, params: { artifactPath } }),

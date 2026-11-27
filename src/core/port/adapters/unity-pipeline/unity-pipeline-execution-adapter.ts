@@ -1,5 +1,5 @@
 import type { AppPilotExecutor } from "../../../action/app-pilot-executor.ts";
-import type { AppPilotIdentity, AppPilotResult } from "../../app-pilot-operation-port.ts";
+import type { AppPilotIdentity, AppPilotResult, IdentifyRequest } from "../../app-pilot-operation-port.ts";
 import type {
   AdapterHandshakeResult,
   AppPilotAdapter,
@@ -17,13 +17,13 @@ export class UnityPipelineExecutionAdapter implements AppPilotAdapter {
     ],
   ) {}
 
-  async handshake(): Promise<AdapterHandshakeResult> {
+  async handshake(options?: Pick<IdentifyRequest, "projectPath">): Promise<AdapterHandshakeResult> {
     const connected: Array<{
       executor: UnityPipelinePlatformExecutor;
       identity: AppPilotIdentity;
     }> = [];
     for (const executor of this.executors) {
-      const result = await executor.identify();
+      const result = await executor.identify(options);
       if (!result) continue;
       if (!result.ok) return { status: "failed", code: result.code, message: result.message };
       connected.push({ executor, identity: result.value });

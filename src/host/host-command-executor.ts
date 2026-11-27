@@ -8,21 +8,25 @@ export interface HostCommandRequest {
   timeoutMs?: number;
   logPath?: string;
   signal?: AbortSignal;
+  binaryOutput?: boolean;
 }
 
-export interface HostCommandResult {
+export interface HostCommandResult<TOutput = string> {
   executable: string;
   args: string[];
   exitCode: number;
-  stdout: string;
+  stdout: TOutput;
   stderr: string;
 }
 
 /** Executes one host command without retaining workflow or task state. */
 export class HostCommandExecutor {
-  run(request: HostCommandRequest): Promise<HostCommandResult> {
+  run(request: HostCommandRequest & { binaryOutput: true }): Promise<HostCommandResult<Buffer>>;
+  run(request: HostCommandRequest & { binaryOutput?: false }): Promise<HostCommandResult>;
+  run(request: HostCommandRequest): Promise<HostCommandResult<string | Buffer>> {
     const args = [...(request.args ?? [])];
-    const cancelled = { executable: request.executable, args, exitCode: 130, stdout: "", stderr: "Command was cancelled." };
+    const emptyOutput = request.binaryOutput ? Buffer.alloc(0) : "";
+    const cancelled = { executable: request.executable, args, exitCode: 130, stdout: emptyOutput, stderr: "Command was cancelled." };
     if (request.signal?.aborted) return Promise.resolve(cancelled);
 
     return new Promise((resolve) => {
@@ -42,7 +46,7 @@ export class HostCommandExecutor {
         killTimer = setTimeout(() => child.kill("SIGKILL"), 5_000);
         killTimer.unref();
       };
-      const finish = (result: HostCommandResult): void => {
+      const finish = (result: HostCommandResult<string | Buffer>): void => {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
@@ -64,15 +68,18 @@ export class HostCommandExecutor {
         if (request.logPath) appendFileSync(request.logPath, chunk);
       });
       child.on("error", (error) => finish({
-        executable: request.executable, args, exitCode: 1, stdout: "", stderr: error.message,
+        executable: request.executable, args, exitCode: 1, stdout: emptyOutput, stderr: error.message,
       }));
-      child.on("close", (code) => finish({
-        executable: request.executable,
-        args,
-        exitCode: timedOut ? 124 : code ?? 1,
-        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-        stderr: timedOut ? "Command timed out after " + request.timeoutMs + "ms." : Buffer.concat(stderrChunks).toString("utf8"),
-      }));
+      child.on("close", (code) => {
+        const stdout = Buffer.concat(stdoutChunks);
+        finish({
+          executable: request.executable,
+          args,
+          exitCode: timedOut ? 124 : code ?? 1,
+          stdout: request.binaryOutput ? stdout : stdout.toString("utf8"),
+          stderr: timedOut ? "Command timed out after " + request.timeoutMs + "ms." : Buffer.concat(stderrChunks).toString("utf8"),
+        });
+      });
     });
   }
 }

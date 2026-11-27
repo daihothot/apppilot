@@ -12,4 +12,4 @@ Call `identify`, persist its returned JSON identity, and pass it to each lifecyc
 
 Pass optional launch parameters by repeating `--parameter KEY=VALUE` on `launch` or `restart`. The selected platform Executor maps the dictionary to its native launch mechanism.
 
-The identity selects an Adapter by transport and an Executor by platform. The Executor validates that the physical target still matches that identity.
+The identity selects an Adapter by transport and an Executor by platform. The Executor validates that the physical target still matches that identity. For Unity Editor use the complete identity, including `target`, for Play Mode and configuration operations.

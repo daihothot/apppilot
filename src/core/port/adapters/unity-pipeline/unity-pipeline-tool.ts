@@ -15,7 +15,6 @@ export type UnityPipelineOperation =
   | "editor_play"
   | "editor_status"
   | "editor_stop"
-  | "guru_rbt_environment_manifest"
   | "run_script";
 
 export interface UnityPipelineRequest {
@@ -180,7 +179,7 @@ function parseJsonResult(operation: string, stdout: string): ParsedUnityPipeline
     if (data.command !== operation) {
       return { success: false, errors, warnings, error: `Unity Pipeline ${operation} data does not match the editor command result contract.` };
     }
-    if (operation === "guru_rbt_environment_manifest" || operation === "run_script") {
+    if (operation === "run_script") {
       let decoded = data.result;
       if (typeof decoded === "string") {
         try { decoded = JSON.parse(decoded); }

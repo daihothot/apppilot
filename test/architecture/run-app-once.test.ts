@@ -109,7 +109,7 @@ for (const entry of ["action", "write-rbt-config"] as const) {
           },
           writeRbtConfig: async () => { calls.push("publish"); return ok(); },
         } }),
-      }]), undefined, new ActionRecordStore(join(root, "records"), log));
+      }]), new ActionRecordStore(join(root, "records"), log));
       const cli = createAppPilotCli(port, log);
       const params = { durationMs: 30_000 };
       try {

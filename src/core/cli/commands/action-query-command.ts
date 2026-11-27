@@ -1,5 +1,5 @@
 import type { AppPilotOperationPort } from "../../port/app-pilot-operation-port.ts";
-import { readIdentityOption, readOption } from "../args.ts";
+import { hasFlag, readIdentityOption, readOption } from "../args.ts";
 import type { AppPilotCommand } from "./app-pilot-command.ts";
 import { invokeOperation } from "./operation-command.ts";
 
@@ -12,8 +12,20 @@ export class ActionsCommand implements AppPilotCommand {
       return this.port.actions({
         ...(args.includes("--identity") ? { identity: readIdentityOption(args) } : {}),
         category,
+        exportedOnly: hasFlag(args, "--exported-only"),
       });
     });
+  }
+}
+
+export class ReadAssetCommand implements AppPilotCommand {
+  constructor(private readonly port: AppPilotOperationPort) {}
+  invoke(args: string[]): Promise<object> {
+    return invokeOperation(args, () => this.port.readAsset({
+      identity: readIdentityOption(args),
+      appId: readOption(args, "--app-id"),
+      path: readOption(args, "--path"),
+    }));
   }
 }
 

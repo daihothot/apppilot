@@ -8,6 +8,7 @@ export type AdInterstitialStep = "click" | "close";
 
 /** Supplies the operations available on one resolved terminal and platform target. */
 export interface AppPilotExecutor {
+  readAsset?(relativePath: string, appId?: string): Promise<AppPilotResult<Buffer>>;
   install?(request: InstallRequest, signal?: AbortSignal): Promise<AppPilotResult<void>>;
   uninstall?(request: AppTargetRequest, signal?: AbortSignal): Promise<AppPilotResult<void>>;
   launch?(request: LaunchRequest, signal?: AbortSignal): Promise<AppPilotResult<void>>;

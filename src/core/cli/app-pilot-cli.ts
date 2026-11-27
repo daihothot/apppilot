@@ -18,11 +18,11 @@ function helpText(): string {
   return `AppPilot
 
   apppilot action --id <ID> --identity <JSON> --action <ACTION_ID> [--app-id <ID>] [--params <JSON>]
-  apppilot actions [--identity <JSON>] [--category <CATEGORY>]
+  apppilot actions [--exported-only] [--identity <JSON>] [--category <CATEGORY>] [--id <ID>]
   apppilot record --id <ID>
-  apppilot environment-registry --project-path <PATH>
+  apppilot read-asset --identity <JSON> [--app-id <ID>] --path <REL_PATH> [--id <ID>]
   apppilot environment-action --identity <JSON> [--app-id <ID>] --action <ID> [--params <JSON>]
-  apppilot identify [--transport unity-pipeline|adb]
+  apppilot identify [--transport unity-pipeline|adb] [--project-path <PATH>] [--id <ID>]
   apppilot install --identity <JSON> --app-id <ID> --artifact-path <PATH>
   apppilot uninstall|launch|restart|shutdown --identity <JSON> --app-id <ID>
   apppilot write-rbt-config --identity <JSON> --app-id <ID> --entry KEY=VALUE [...]

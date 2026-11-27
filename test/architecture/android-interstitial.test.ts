@@ -43,7 +43,7 @@ async function withPlayback(frames: readonly string[], check: (port: AppPilotPor
   try {
     const android = new AndroidPlayback(frames);
     const port = new AppPilotPort(new AppPilotAdapterRegistry([new AdbExecutionAdapter(new AdbAndroidExecutor(android))]),
-      undefined, new ActionRecordStore(records));
+      new ActionRecordStore(records));
     await check(port, android);
   } finally { rmSync(records, { recursive: true, force: true }); }
 }

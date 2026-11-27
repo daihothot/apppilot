@@ -2,8 +2,6 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AppPilotPort } from "../../src/core/port/app-pilot-port.ts";
-import { AppPilotAdapterRegistry } from "../../src/core/port/adapters/app-pilot-adapter-registry.ts";
 import { AdbAndroidExecutor } from "../../src/core/port/adapters/adb/executors/adb-android-executor.ts";
 import { AdbTransport } from "../../src/core/port/adapters/adb/adb-transport.ts";
 import { UnityPipelineEditorExecutor } from "../../src/core/port/adapters/unity-pipeline/unity-pipeline-editor-executor.ts";
@@ -13,61 +11,10 @@ import { AdbExecutionAdapter } from "../../src/core/port/adapters/adb/adb-adapte
 import { UnityPipelineExecutionAdapter } from "../../src/core/port/adapters/unity-pipeline/unity-pipeline-execution-adapter.ts";
 import type { HostCommandResult } from "../../src/host/host-command-executor.ts";
 import { ActionCommand } from "../../src/core/cli/commands/environment-action-command.ts";
-import { EnvironmentRegistryCommand } from "../../src/core/cli/commands/environment-registry-command.ts";
 import type { AppPilotOperationPort } from "../../src/core/port/app-pilot-operation-port.ts";
 
 const editor = { transport: "unity-pipeline", platform: { type: "unity_editor", version: "6000.0.80f1" } };
 const android = { transport: "adb", platform: { type: "android", version: "17" } };
-const source = (sourceId: string, purpose: "business" | "environment" = "environment") => ({ sourceId, purpose, kind: "state_snapshot", description: "SDK source",
-  queryCapabilities: { operators: ["eq"], fields: [{ name: "ready", description: "Observed readiness", kind: "boolean", nullable: false, filterable: true, selectable: true, operators: ["eq"], example: true }], supportsFieldSelection: true } });
-const sources = [source("core.environment.app_data"), source("core.environment.device_network"), source("test.source"), source("test.business", "business")];
-const sdkAction = { id: "test.sdk", description: "SDK test", category: "general", params: { kind: "object", properties: {} } };
-
-class ManifestTransport extends UnityPipelineTool {
-  requests: UnityPipelineRequest[] = [];
-  constructor(public manifest: unknown, public success = true) { super(); }
-  override async execute(request: UnityPipelineRequest): Promise<UnityPipelineTransportResponse> {
-    this.requests.push(request);
-    return { operation: request.operation, success: this.success, status: this.success ? "completed" : "failed", result: this.manifest as UnityPipelineTransportResponse["result"], ...(!this.success ? { error: "provider disabled" } : {}) };
-  }
-}
-
-test("environment registry merges semantic actions and every source contract without action bindings or platform fields", async () => {
-  const transport = new ManifestTransport({ actions: [sdkAction], evidenceSources: sources, nativeEntries: [] });
-  const port = new AppPilotPort(new AppPilotAdapterRegistry([]), transport);
-  const result = await port.environmentRegistry({ projectPath: "/project" });
-  expect(result.ok).toBe(true);
-  if (!result.ok) throw Error(result.message);
-  expect(Object.keys(result.value.environmentActions)).toEqual(["ad.interstitial.watch", "app.clear_data", "app.run_once", "network.device", "test.sdk"]);
-  expect(result.value.environmentActions["app.clear_data"]).not.toHaveProperty("platforms");
-  expect(result.value.environmentActions["network.device"]).not.toHaveProperty("evidenceSource");
-  const discovered = await port.actions({});
-  if (!discovered.ok) throw Error(discovered.message);
-  for (const [id, descriptor] of Object.entries(result.value.environmentActions)) {
-    if (descriptor.executor !== "apppilot") continue;
-    const registration = discovered.value.find(action => action.id === id);
-    expect(registration).toBeDefined();
-    expect(descriptor).toEqual({
-      executor: "apppilot", description: registration!.description, category: registration!.category, params: registration!.params,
-    });
-  }
-  expect(Object.keys(result.value.evidenceSources)).toEqual(sources.map(item => item.sourceId).sort());
-  expect(result.value.evidenceSources["test.source"]?.queryCapabilities.fields[0]).toMatchObject({ name: "ready", kind: "boolean", example: true });
-  expect(result.value.environmentActions["test.sdk"]).toEqual({ executor: "sdk", description: "SDK test", category: "general", params: sdkAction.params });
-  expect(transport.requests).toEqual([{ operation: "guru_rbt_environment_manifest", projectPath: "/project", timeoutSeconds: 60 }]);
-});
-for (const [name, manifest, success, code] of [
-  ["unavailable", {}, false, "environment_manifest_unavailable"],
-  ["missing actions", { evidenceSources: sources, nativeEntries: [] }, true, "environment_manifest_invalid"],
-  ["malformed action", { actions: [{ ...sdkAction, params: [] }], evidenceSources: sources, nativeEntries: [] }, true, "environment_manifest_invalid"],
-  ["conflicting device ID", { actions: [{ ...sdkAction, id: "network.device" }], evidenceSources: sources, nativeEntries: [] }, true, "environment_action_conflict"],
-  ["duplicate source", { actions: [sdkAction], evidenceSources: [source("repeat"), source("repeat")], nativeEntries: [] }, true, "environment_manifest_invalid"],
-  ["invalid purpose", { actions: [], evidenceSources: [{ ...source("bad"), purpose: "unknown" }], nativeEntries: [] }, true, "environment_manifest_invalid"],
-  ["missing fields", { actions: [], evidenceSources: [{ ...source("bad"), queryCapabilities: {} }], nativeEntries: [] }, true, "environment_manifest_invalid"],
-] as const) test(`environment registry rejects ${name}`, async () => {
-  expect(await new AppPilotPort(new AppPilotAdapterRegistry([]), new ManifestTransport(manifest, success)).environmentRegistry({ projectPath: "/project" }))
-    .toMatchObject({ ok: false, code });
-});
 
 test("prelink parser ignores SDK lane, rejects malformed input and keeps device order", async () => {
   const transport = new AndroidTransport();
@@ -180,34 +127,14 @@ test("Android action validates params, supports reconnect and repeated clear, re
   expect(transport.calls.filter(a => a.includes("svc")).map(a => a.slice(-2))).toEqual([["wifi", "enable"], ["data", "enable"]]);
   expect(await executor.environmentAction({ identity: android, action: "unknown" })).toMatchObject({ ok: false, code: "operation_unsupported" });
 });
-test("environment CLI requires JSON object params and project path, and forwards semantic inputs", async () => {
+test("environment CLI requires JSON object params and forwards semantic inputs", async () => {
   const calls: unknown[] = [];
-  const port = { environmentRegistry: async (r: unknown) => { calls.push(r); return { ok: true, value: {} }; }, executeAction: async (r: unknown) => { calls.push(r); return { ok: true, value: {} }; } } as unknown as AppPilotOperationPort;
-  const action = new ActionCommand(port, true); const registry = new EnvironmentRegistryCommand(port);
+  const port = { executeAction: async (r: unknown) => { calls.push(r); return { ok: true, value: {} }; } } as unknown as AppPilotOperationPort;
+  const action = new ActionCommand(port, true);
   expect(await action.invoke(["--identity", JSON.stringify(android), "--action", "network.device", "--params", "[]"])).toMatchObject({ ok: false });
-  expect(await registry.invoke([])).toMatchObject({ ok: false }); expect(calls).toEqual([]);
-  expect(await registry.invoke(["--project-path", "/project"])).toMatchObject({ ok: true });
+  expect(calls).toEqual([]);
   expect(await action.invoke(["--id", "environment-1", "--identity", JSON.stringify(android), "--app-id", "test.app", "--action", "network.device", "--params", '{"connected":false}'])).toMatchObject({ ok: true });
-  expect(calls).toEqual([{ projectPath: "/project" }, { id: "environment-1", identity: android, appId: "test.app", action: "network.device", params: { connected: false } }]);
-});
-
-test("native entry metadata binds merged device actions and rejects unknown or conflicting references", async () => {
-  const entry = { id: "core.network.connectivity", description: "Native network", feedbackKey: "network", actions: ["network.device"] };
-  const get = (nativeEntries: unknown[]) => new AppPilotPort(new AppPilotAdapterRegistry([]), new ManifestTransport({ actions: [sdkAction], evidenceSources: sources, nativeEntries })).environmentRegistry({ projectPath: "/project" });
-  const accepted = await get([entry]);
-  expect(accepted.ok).toBe(true);
-  if (!accepted.ok) throw Error(accepted.message);
-  expect(accepted.value.environmentActions["network.device"]?.nativeEntry).toBe(entry.id);
-  expect(accepted.value.environmentActions["app.clear_data"]?.nativeEntry).toBeUndefined();
-  expect(await get([{ ...entry, actions: ["unknown"] }])).toMatchObject({ ok: false, code: "environment_native_action_unknown" });
-  expect(await get([entry, { ...entry, id: "second" }])).toMatchObject({ ok: false, code: "environment_native_action_conflict" });
-  expect(await get([entry, entry])).toMatchObject({ ok: false, code: "environment_manifest_invalid" });
-});
-
-
-test("complete empty source registry remains discoverable and device actions need no SDK source", async () => {
-  const result = await new AppPilotPort(new AppPilotAdapterRegistry([]), new ManifestTransport({ actions: [], evidenceSources: [], nativeEntries: [] })).environmentRegistry({ projectPath: "/project" });
-  expect(result).toMatchObject({ ok: true, value: { evidenceSources: {} } });
+  expect(calls).toEqual([{ id: "environment-1", identity: android, appId: "test.app", action: "network.device", params: { connected: false } }]);
 });
 
 class RunOnceAndroidTransport extends AndroidTransport {

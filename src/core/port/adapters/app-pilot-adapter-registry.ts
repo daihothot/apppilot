@@ -1,4 +1,4 @@
-import type { AppPilotFailure, AppPilotIdentity, AppPilotResult } from "../app-pilot-operation-port.ts";
+import type { AppPilotFailure, AppPilotIdentity, AppPilotResult, IdentifyRequest } from "../app-pilot-operation-port.ts";
 import type { AppPilotAdapter } from "./app-pilot-adapter.ts";
 
 export type AdapterSelectionResult =
@@ -9,22 +9,23 @@ export type AdapterSelectionResult =
 export class AppPilotAdapterRegistry {
   constructor(private readonly adapters: readonly AppPilotAdapter[]) {}
 
-  async handshake(transport?: string): Promise<AdapterSelectionResult> {
-    if (transport) {
-      const adapter = this.adapters.find((candidate) => candidate.transport === transport);
-      if (!adapter) return failure("transport_unknown", `Transport ${transport} is not registered.`);
-      const result = await adapter.handshake();
+  async handshake(transport?: string, options?: Pick<IdentifyRequest, "projectPath">): Promise<AdapterSelectionResult> {
+    const selectedTransport = transport ?? (options?.projectPath !== undefined ? "unity-pipeline" : undefined);
+    if (selectedTransport) {
+      const adapter = this.adapters.find((candidate) => candidate.transport === selectedTransport);
+      if (!adapter) return failure("transport_unknown", `Transport ${selectedTransport} is not registered.`);
+      const result = await adapter.handshake(options);
       if (result.status === "connected") {
         return { ok: true, adapter, identity: result.identity };
       }
       return result.status === "failed"
         ? failure(result.code, result.message)
-        : failure("transport_unavailable", `Transport ${transport} has no available platform.`);
+        : failure("transport_unavailable", `Transport ${selectedTransport} has no available platform.`);
     }
 
     let firstFailure: AppPilotFailure | undefined;
     for (const adapter of this.adapters) {
-      const result = await adapter.handshake();
+      const result = await adapter.handshake(options);
       if (result.status === "connected") {
         return { ok: true, adapter, identity: result.identity };
       }

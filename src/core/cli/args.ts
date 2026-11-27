@@ -63,8 +63,12 @@ export function readIdentityOption(args: string[]): AppPilotIdentity {
     || !value.platform.version.trim()) {
     throw new Error("--identity requires transport and platform type/version.");
   }
+  if (value.target !== undefined && typeof value.target !== "string") {
+    throw new Error("--identity target must be a string when supplied.");
+  }
   return {
     transport: value.transport,
+    ...(value.target !== undefined ? { target: value.target } : {}),
     platform: { type: value.platform.type, version: value.platform.version },
   };
 }

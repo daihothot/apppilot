@@ -30,7 +30,7 @@ const fixture = (root: string, platform: AppPilotExecutor) => {
     resolveExecutor: async selected => selected.platform.type === identity.platform.type
       ? { ok: true, value: platform }
       : { ok: false, code: "execution_selection_unavailable", message: "No platform.", requiresIdentify: true },
-  }]), undefined, store);
+  }]), store);
   return { cli: createAppPilotCli(port, log), port, directory };
 };
 
@@ -99,7 +99,7 @@ test("interstitial without appId distinguishes Editor support, unavailable targe
   const port = new AppPilotPort(new AppPilotAdapterRegistry([
     new UnityPipelineExecutionAdapter([new UnityPipelineEditorExecutor(new TestPipeline())]),
     new AdbExecutionAdapter(new AdbAndroidExecutor(new TestAdb())),
-  ]), undefined, new ActionRecordStore(join(root, "records"), log));
+  ]), new ActionRecordStore(join(root, "records"), log));
   const cli = createAppPilotCli(port, log);
   const unavailable = { ...editor, platform: { ...editor.platform, type: "android" } };
   const cases = [
@@ -167,7 +167,7 @@ test("Editor action discovery preserves the reason that the target could not be 
       const log = new LogStore(join(root, "log"));
       const port = new AppPilotPort(new AppPilotAdapterRegistry([
         new UnityPipelineExecutionAdapter([new UnityPipelineEditorExecutor(new TestPipeline())]),
-      ]), undefined, new ActionRecordStore(join(root, "records"), log));
+      ]), new ActionRecordStore(join(root, "records"), log));
       const cli = createAppPilotCli(port, log);
       expect(await cli.invoke(["actions", "--identity", JSON.stringify(editor)])).toMatchObject({
         ok: false, code: "execution_selection_unavailable", message: reason + " Call identify again.", requiresIdentify: true,

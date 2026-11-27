@@ -1,4 +1,4 @@
-import type { AppPilotIdentity, AppPilotResult } from "../app-pilot-operation-port.ts";
+import type { AppPilotIdentity, AppPilotResult, IdentifyRequest } from "../app-pilot-operation-port.ts";
 import type { AppPilotExecutor } from "../../action/app-pilot-executor.ts";
 
 export type AdapterHandshakeResult =
@@ -9,6 +9,6 @@ export type AdapterHandshakeResult =
 /** Selects a platform executor for one physical terminal. */
 export interface AppPilotAdapter {
   readonly transport: string;
-  handshake(): Promise<AdapterHandshakeResult>;
+  handshake(options?: Pick<IdentifyRequest, "projectPath">): Promise<AdapterHandshakeResult>;
   resolveExecutor(identity: AppPilotIdentity, signal?: AbortSignal): Promise<AppPilotResult<AppPilotExecutor>>;
 }

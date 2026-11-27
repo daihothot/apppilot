@@ -10,4 +10,8 @@ export class AdbTransport {
   execute(args: string[], options?: { signal?: AbortSignal }): Promise<HostCommandResult> {
     return this.hostCommands.run({ executable: this.executable, args, signal: options?.signal });
   }
+  readBytes(args: string[]): Promise<HostCommandResult<Buffer>> {
+    return this.hostCommands.run({ executable: this.executable, args, binaryOutput: true });
+  }
+
 }

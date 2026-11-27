@@ -82,8 +82,8 @@ test("Unity Editor launch waits through transient states until Play Mode is stab
   const calls: string[] = [];
   const transport = new QueuedTransport([
     response("status", { count: 1, instances: [{ version: "6000.0.80f1", state: "ready", project: "/example/UnityProject" }] }),
-    editorState("ready", "stopped"),
     response("status", { count: 1, instances: [{ version: "6000.0.80f1", state: "ready", project: "/example/UnityProject" }] }),
+    editorState("ready", "stopped"),
     response("editor_play", "Play Mode requested"),
     editorState("starting", "stopped", { compiling: true }),
     editorState("playing", "playing"),
@@ -99,7 +99,7 @@ test("Unity Editor launch waits through transient states until Play Mode is stab
   if (!identified?.ok) throw new Error("Unity Editor was not identified.");
   expect(identified.value.platform.type).toBe("unity_editor");
   expect(await executor.start(identified.value)).toEqual({ ok: true, value: undefined });
-  expect(calls).toEqual(["status", "editor_status", "status", "editor_play", "editor_status", "editor_status"]);
+  expect(calls).toEqual(["status", "status", "editor_status", "editor_play", "editor_status", "editor_status"]);
 });
 
 class QueuedTransport extends UnityPipelineTool {
@@ -140,11 +140,11 @@ function response(
 }
 
 
-test("Unity Pipeline preserves the manifest provider error from a rejected CLI command", async () => {
-  const message = "No environment manifest provider: enable GURU_RBT and let the SDK compile";
-  const envelope = { success: false, command: "unity command guru_rbt_environment_manifest", data: null, errors: [{ code: "COMMAND_FAILED", message }], warnings: [] };
+test("Unity Pipeline preserves the script error from a rejected CLI command", async () => {
+  const message = "The Editor rejected the supplied script.";
+  const envelope = { success: false, command: "command run_script", data: null, errors: [{ code: "COMMAND_FAILED", message }], warnings: [] };
   const script = `process.stdout.write(${JSON.stringify(JSON.stringify(envelope))});process.exit(1);`;
-  const result = await new UnityPipelineTool(process.execPath, ["-e", script, "--"]).execute({ operation: "guru_rbt_environment_manifest", projectPath: "/project", timeoutSeconds: 60 });
+  const result = await new UnityPipelineTool(process.execPath, ["-e", script, "--"]).execute({ operation: "run_script", projectPath: "/project", file: "/project/Test.cs", entry: "Test.Execute", timeoutSeconds: 60 });
   expect(result.success).toBe(false);
   expect(result.error).toContain(message);
 });
